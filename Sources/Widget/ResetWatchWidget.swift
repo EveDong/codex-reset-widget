@@ -15,7 +15,7 @@ struct ResetProvider: TimelineProvider {
         let demo = Snapshot(
             generated: now, last: now.addingTimeInterval(-18000),
             times: [.init(time: now.addingTimeInterval(14400), deadline: true)],
-            account: [.init(remaining: 72, name: "周额度", reset: now.addingTimeInterval(302400))],
+            account: [.init(remaining: 72, minutes: 10080, reset: now.addingTimeInterval(302400))],
             updated: now)
         return ResetEntry(date: now, snapshot: demo, preview: true)
     }
@@ -93,7 +93,12 @@ struct ResetProvider: TimelineProvider {
                     .containerBackground(for: .widget) { WidgetSurface() }
             }
             .configurationDisplayName("Codex Reset")
-            .description("查看上次全站重置、重置预告和个人剩余额度，按本地时区显示。")
+            .description(
+                Text(
+                    verbatim: WatchLanguage.current.text(
+                        "See the last Codex reset, upcoming resets and your remaining quota in local time.",
+                        "查看上次全站重置、重置预告和个人剩余额度，按本地时区显示。"))
+            )
             .supportedFamilies([.systemMedium, .systemLarge])
             .contentMarginsDisabled()
         }

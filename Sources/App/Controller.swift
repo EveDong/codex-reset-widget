@@ -116,9 +116,17 @@ import AppKit
             self, selector: #selector(zoneChanged), name: .NSSystemTimeZoneDidChange, object: nil)
         NotificationCenter.default.addObserver(
             self, selector: #selector(zoneChanged), name: .NSSystemClockDidChange, object: nil)
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(localeChanged), name: NSLocale.currentLocaleDidChangeNotification,
+            object: nil)
     }
 
     @objc func screenOff() { presenter.screenAsleep = true }
+
+    @objc func localeChanged() {
+        render()
+        bridge.publish(card.model, force: true)
+    }
 
     @objc func zoneChanged() {
         NSTimeZone.resetSystemTimeZone()

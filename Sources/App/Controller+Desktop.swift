@@ -94,16 +94,29 @@ extension Controller {
             restorePosition()
         }
         card.model = model
+        let language = WatchLanguage.current
         let personalText = model.windows.map { win in
-            win.name + "剩余 " + String(win.remaining) + "%"
-                + (win.resetsAt.map { "  " + TimeText.format($0, "M月d日 HH:mm:ss") + " 重置" } ?? "")
+            let label = language.quotaRemaining(minutes: win.windowDurationMins, compact: false)
+            let reset =
+                win.resetsAt.map {
+                    let when = TimeText.format($0, .precise)
+                    return language.text("  Resets \(when)", "  \(when) 重置")
+                } ?? ""
+            return label + " " + String(win.remaining) + "%" + reset
         }.joined(separator: "\n")
-        let siteText = model.feed.map { "上次全站重置  " + TimeText.format($0.last, "M月d日 HH:mm:ss") } ?? ""
-        let upcoming = model.slots.map { $0.label + "  " + TimeText.format($0.time, "M月d日 EEE HH:mm") }
+        let siteText =
+            model.feed.map {
+                language.text("Last site-wide reset  ", "上次全站重置  ")
+                    + TimeText.format($0.last, .precise)
+            } ?? ""
+        let upcoming = model.slots.map { $0.label + "  " + TimeText.format($0.time, .withWeekday) }
             .joined(separator: "\n")
         let tip = [
             siteText, upcoming, personalText, userError ?? "",
-            TimeText.zone(model.now) + "  ·  拖动移动，双击刷新，点击铃铛设置提醒",
+            TimeText.zone(model.now) + "  ·  "
+                + language.text(
+                    "Drag to move, double-click to refresh, or click the bell for alerts.",
+                    "拖动移动，双击刷新，点击铃铛设置提醒"),
         ].filter { !$0.isEmpty }.joined(separator: "\n")
         bridge.publish(model)
         statusItem?.button?.toolTip =

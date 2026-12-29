@@ -15,13 +15,28 @@ enum UsageReader {
         case missingCLI, untrustedCLI, connection, timeout, unavailable, noWindows
 
         var errorDescription: String? {
+            let language = WatchLanguage.current
             switch self {
-            case .missingCLI: return "未找到内置 Codex CLI，请将官方 ChatGPT 或 Codex 安装到「应用程序」文件夹。"
-            case .untrustedCLI: return "无法验证 Codex CLI 的路径或官方签名，已停止查询。请检查或重新安装官方应用。"
-            case .connection: return "无法连接本机 Codex，请稍后重试。"
-            case .timeout: return "查询超时，请检查网络后重试。"
-            case .unavailable: return "暂时无法获取额度，请检查 Codex 登录状态和网络。"
-            case .noWindows: return "Codex 没有返回可用的额度窗口。"
+            case .missingCLI:
+                return language.text(
+                    "Codex CLI not found. Install the official ChatGPT or Codex app in Applications.",
+                    "未找到内置 Codex CLI，请将官方 ChatGPT 或 Codex 安装到「应用程序」文件夹。")
+            case .untrustedCLI:
+                return language.text(
+                    "Could not verify the Codex CLI path or signature. Check or reinstall the official app.",
+                    "无法验证 Codex CLI 的路径或官方签名，已停止查询。请检查或重新安装官方应用。")
+            case .connection:
+                return language.text(
+                    "Could not connect to Codex on this Mac. Try again later.", "无法连接本机 Codex，请稍后重试。")
+            case .timeout:
+                return language.text(
+                    "Request timed out. Check your connection and try again.", "查询超时，请检查网络后重试。")
+            case .unavailable:
+                return language.text(
+                    "Quota unavailable. Check your Codex sign-in and network connection.",
+                    "暂时无法获取额度，请检查 Codex 登录状态和网络。")
+            case .noWindows:
+                return language.text("Codex returned no usable quota windows.", "Codex 没有返回可用的额度窗口。")
             }
         }
     }

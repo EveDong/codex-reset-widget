@@ -44,8 +44,10 @@ swift6=("${compiler[@]}" -swift-version 6)
 
 "${swift6[@]}" "${coreSources[@]}" Tests/Core/main.swift -o "$stage/core"
 for zone in Asia/Shanghai America/Los_Angeles UTC; do
-    print -r -- "Core ($zone)"
-    TZ="$zone" "$stage/core"
+    for language in en zh-Hans; do
+        print -r -- "Core ($zone, $language)"
+        TZ="$zone" "$stage/core" -AppleLanguages "($language)"
+    done
 done
 
 print 'Date parsing'
@@ -60,7 +62,7 @@ print 'Public forecast fixture'
 print 'CLI protocol fixtures'
 cp "${fixtures[@]}" "$stage/Tests/CLI/Fixtures/"
 chmod 700 "$stage/Tests/CLI/Fixtures/"protocol-{ok,error,hang}
-"${swift6[@]}" -DCLI_TESTS Sources/Core/UsageReader.swift Tests/CLI/main.swift -o "$stage/cli"
+"${swift6[@]}" -DCLI_TESTS Sources/Shared/WatchLanguage.swift Sources/Core/UsageReader.swift Tests/CLI/main.swift -o "$stage/cli"
 (cd "$stage" && ./cli)
 
 print 'Network policy and simulated byte streams'
@@ -73,7 +75,7 @@ print 'Widget (Asia/Shanghai)'
 (cd "$stage" && TZ=Asia/Shanghai ./widget)
 
 # Publish only fresh renders. Never follow a link at a preview destination.
-previews=(.build/preview{0..7}.png)
+previews=(.build/preview{0..7}.png .build/preview-en{0..7}.png)
 for file in "${previews[@]}"; do
     [[ -s "$stage/$file" && -f "$stage/$file" && ! -L "$stage/$file" ]] || die "Missing render: $file"
     [[ ! -L "$file" && ( ! -e "$file" || ( -f "$file" && -O "$file" ) ) ]] || die "Unsafe destination: $file"

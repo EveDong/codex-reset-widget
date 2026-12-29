@@ -9,7 +9,7 @@
   <img src="Docs/large.png" width="344" alt="深色大号组件，按时间列出三场预告和每周额度重置时间" />
 </p>
 
-图片由 SwiftUI 使用模拟数据渲染。时间跟随 Mac 当前时区，通知按事件发生时的 UTC 偏移显示。中号突出最近一次预告，大号按时间列出最近三场。进度条表示剩余额度，剩余 15% 及以下时使用警示色。桌面单色模式仍可通过数字和进度条读取余量。
+图片由 SwiftUI 使用模拟数据渲染。小组件、菜单栏和新提醒跟随 Mac 的首选语言。中文环境显示简体中文，其他语言显示英文。日期和星期跟随界面语言，时间按本地时区采用 24 小时制，通知按事件发生时的 UTC 偏移显示。中号突出最近一次预告，大号按时间列出最近三场。进度条表示剩余额度，剩余 15% 及以下时使用警示色。桌面单色模式仍可通过数字和进度条读取余量。
 
 ## 开始使用
 
@@ -55,4 +55,4 @@ open ".build/Reset Watch.app"
 | [Sources/Widget](Sources/Widget) | WidgetKit 时间线、SwiftUI 视图、单色适配 |
 | [Tests](Tests) | 模拟 CLI、离线公开数据、时区、权限、网络与 UI 测试 |
 
-测试不需要登录或网络，生成的预览在 `.build/preview0.png` 至 `.build/preview7.png`。README 使用 `.build/preview2.png` 和 `.build/preview3.png`。更多数据流、签名和发布注意事项见[安全与隐私](SECURITY.zh-CN.md)。
+测试不需要登录或网络，中英文各渲染 8 张预览。中文预览在 `.build/preview0.png` 至 `.build/preview7.png`，英文预览在 `.build/preview-en0.png` 至 `.build/preview-en7.png`。README 使用 `.build/preview2.png` 和 `.build/preview3.png`。更多数据流、签名和发布注意事项见[安全与隐私](SECURITY.zh-CN.md)。

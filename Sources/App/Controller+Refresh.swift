@@ -4,7 +4,7 @@ extension Controller {
 
     private func deliver(_ item: Notice) {
         history.insert(
-            TimeText.format(Date(), "MM/dd HH:mm") + "  " + item.heading + "  " + item.message, at: 0)
+            TimeText.format(Date(), .history) + "  " + item.heading + "  " + item.message, at: 0)
         history = Array(history.prefix(8))
         prefs.set(history, forKey: "history")
         unread = true

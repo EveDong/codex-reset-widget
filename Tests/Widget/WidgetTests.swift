@@ -7,8 +7,8 @@ import WidgetKit
     @MainActor static func main() throws {
         let now = Date(timeIntervalSince1970: 1_801_627_200)
         let account = [
-            Snapshot.Quota(remaining: 55, name: "5 小时额度", reset: now.addingTimeInterval(600)),
-            Snapshot.Quota(remaining: 72, name: "周额度", reset: now.addingTimeInterval(352800)),
+            Snapshot.Quota(remaining: 55, minutes: 300, reset: now.addingTimeInterval(600)),
+            Snapshot.Quota(remaining: 72, minutes: 10080, reset: now.addingTimeInterval(352800)),
         ]
         let slots = (0..<5).map {
             Snapshot.Slot(
@@ -27,10 +27,31 @@ import WidgetKit
         precondition(TimeText.zone(now, timeZone: TimeZone(secondsFromGMT: 19800)!) == "UTC+5:30")
         precondition(TimeText.zone(now, timeZone: TimeZone(secondsFromGMT: -12600)!) == "UTC−3:30")
         let timeline = ResetProvider.timeline(for: state, now: now)
-        precondition(slots[0].label == "预计最晚重置" && slots[1].label == "预告时间")
-        precondition(timeline.entries.first?.countText == "3 场")
-        precondition(timeline.entries.first { $0.date == slots[0].time }?.countText == "2 场")
-        precondition(timeline.entries.first { $0.date == slots[1].time }?.countText == nil)
+        // A single snapshot must render correctly after changing the Mac's language.
+        precondition(WatchLanguage(locale: Locale(identifier: "en_CN")) == .english)
+        precondition(WatchLanguage(locale: Locale(identifier: "zh-Hans-US")) == .chinese)
+        precondition(WatchLanguage(locale: Locale(identifier: "zh-Hant-TW")) == .chinese)
+        precondition(WatchLanguage(locale: Locale(identifier: "fr_FR")) == .english)
+        precondition(WatchLanguage.chinese.slotLabel(deadline: true) == "预计最晚重置")
+        precondition(WatchLanguage.chinese.slotLabel(deadline: false) == "预告时间")
+        precondition(WatchLanguage.english.slotLabel(deadline: true) == "Expected by")
+        precondition(WatchLanguage.english.slotLabel(deadline: false) == "Scheduled for")
+        precondition(!String(decoding: encoded, as: UTF8.self).contains("name"))
+        let oldQuota = Data(#"{"remaining":72,"name":"周额度"}"#.utf8)
+        let legacy = try JSONDecoder().decode(Snapshot.Quota.self, from: oldQuota)
+        precondition(legacy.minutes == 10080)
+        precondition(WatchLanguage.english.quotaName(minutes: legacy.minutes) == "Weekly quota")
+        precondition(WatchLanguage.chinese.quotaName(minutes: legacy.minutes) == "周额度")
+        let oldShort = Data(#"{"remaining":20,"name":"5 小时额度"}"#.utf8)
+        let short = try JSONDecoder().decode(Snapshot.Quota.self, from: oldShort)
+        precondition(short.minutes == 300)
+        var legacyState = state
+        legacyState.account = [short, legacy]
+        precondition(legacyState.preferred == legacy)
+        precondition(timeline.entries.first?.countText(.english) == "3 resets")
+        precondition(timeline.entries.first?.countText(.chinese) == "3 场")
+        precondition(timeline.entries.first { $0.date == slots[0].time }?.countText(.chinese) == "2 场")
+        precondition(timeline.entries.first { $0.date == slots[1].time }?.countText(.chinese) == nil)
         precondition(timeline.entries.first { $0.date == slots[2].time }?.slots.isEmpty == true)
         precondition(timeline.entries.contains { $0.date == account[1].reset })
         let fallback = Forecast(lastReset: now, deadline: now.addingTimeInterval(900), updated: now)
@@ -49,9 +70,12 @@ import WidgetKit
         let decoded = Snapshot.decode(summary, now: now)
         precondition(decoded?.untimedUntil == expiry && decoded?.account.isEmpty == true)
         let waiting = ResetProvider.timeline(for: decoded, now: now)
-        precondition(waiting.entries.first?.emptyForecastText == "时间待定")
-        precondition(waiting.entries.first?.countText == nil)
-        precondition(waiting.entries.first { $0.date == expiry }?.emptyForecastText == "暂无预告")
+        precondition(waiting.entries.first?.emptyForecastText(.chinese) == "时间待定")
+        precondition(waiting.entries.first?.countText(.chinese) == nil)
+        precondition(waiting.entries.first { $0.date == expiry }?.emptyForecastText(.chinese) == "暂无预告")
+        precondition(waiting.entries.first?.emptyForecastText(.english) == "Time TBD")
+        precondition(
+            waiting.entries.first { $0.date == expiry }?.emptyForecastText(.english) == "None announced")
         let unchanged = Forecast(lastReset: state.last!, deadline: nil, updated: now)
         precondition(Snapshot.combined(decoded, unchanged, now: now)?.untimedUntil == expiry)
         let confirmed = Forecast(lastReset: now, deadline: nil, updated: now)
@@ -63,42 +87,50 @@ import WidgetKit
         print(
             "PASS JSON seconds, freshest state, preferred weekly quota, time zones, timeline boundaries and count"
         )
-        for index in 0..<8 {
-            let large = index % 2 == 1
-            let dark = (index / 2) % 2 == 1
-            let mono = index >= 4
-            let width: CGFloat = index >= 4 ? 310 : 344
-            let height: CGFloat = large ? (index >= 4 ? 310 : 344) : (index >= 4 ? 146 : 164)
-            var current = state
-            switch index {
-            case 0, 1: current.times = Array(slots.prefix(1))
-            case 2, 3: current.times = Array(slots.prefix(3))
-            case 4, 5:
-                current.times = slots
-                current.account = [.init(remaining: 100, name: "周额度", reset: now.addingTimeInterval(9000))]
-            default:
-                current.times = []
-                current.account = []
+        for localeID in ["zh-Hans", "en"] {
+            for index in 0..<8 {
+                let large = index % 2 == 1
+                let dark = (index / 2) % 2 == 1
+                let mono = index >= 4
+                let width: CGFloat = index >= 4 ? 310 : 344
+                let height: CGFloat = large ? (index >= 4 ? 310 : 344) : (index >= 4 ? 146 : 164)
+                var current = state
+                switch index {
+                case 0, 1: current.times = Array(slots.prefix(1))
+                case 2, 3: current.times = Array(slots.prefix(3))
+                case 4, 5:
+                    current.times = slots
+                    current.account = [
+                        .init(remaining: 100, minutes: 10080, reset: now.addingTimeInterval(9000))
+                    ]
+                default:
+                    current.times = []
+                    current.account = []
+                }
+                if index == 5 { current = current.forWidget(hidingQuota: true) }
+                if index == 6 { current.untimedUntil = expiry }
+                let content = CardContent(
+                    entry: ResetEntry(date: now, snapshot: current), large: large, monochrome: mono
+                )
+                .frame(width: width, height: height).background {
+                    if mono { dark ? Color.black : Color.white } else { WidgetSurface() }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 25, style: .continuous))
+                .environment(\.locale, Locale(identifier: localeID))
+                .environment(\.colorScheme, dark ? .dark : .light)
+                let renderer = ImageRenderer(content: content)
+                renderer.scale = 2
+                guard let image = renderer.cgImage, image.width == Int(width * 2),
+                    image.height == Int(height * 2)
+                else { fatalError("render") }
+                let prefix = localeID == "en" ? "preview-en" : "preview"
+                let output = URL(fileURLWithPath: ".build/\(prefix)\(index).png")
+                let writer = CGImageDestinationCreateWithURL(
+                    output as CFURL, "public.png" as CFString, 1, nil)!
+                CGImageDestinationAddImage(writer, image, nil)
+                precondition(CGImageDestinationFinalize(writer))
             }
-            if index == 5 { current = current.forWidget(hidingQuota: true) }
-            if index == 6 { current.untimedUntil = expiry }
-            let content = CardContent(
-                entry: ResetEntry(date: now, snapshot: current), large: large, monochrome: mono
-            )
-            .frame(width: width, height: height).background {
-                if mono { dark ? Color.black : Color.white } else { WidgetSurface() }
-            }
-            .clipShape(RoundedRectangle(cornerRadius: 25, style: .continuous))
-            .environment(\.colorScheme, dark ? .dark : .light)
-            let renderer = ImageRenderer(content: content)
-            renderer.scale = 2
-            guard let image = renderer.cgImage, image.width == Int(width * 2), image.height == Int(height * 2)
-            else { fatalError("render") }
-            let output = URL(fileURLWithPath: ".build/preview\(index).png")
-            let writer = CGImageDestinationCreateWithURL(output as CFURL, "public.png" as CFString, 1, nil)!
-            CGImageDestinationAddImage(writer, image, nil)
-            precondition(CGImageDestinationFinalize(writer))
         }
-        print("PASS 8 headless SwiftUI renders")
+        print("PASS 16 headless SwiftUI renders in Chinese and English")
     }
 }

@@ -43,12 +43,12 @@ extension Controller {
     @objc func copyUpcoming() {
         let times = book.pending(Date())
         guard !times.isEmpty else { return }
-        var lines = ["Codex 全站重置预告"]
+        let language = WatchLanguage.current
+        var lines = [language.text("Upcoming site-wide Codex resets", "Codex 全站重置预告")]
         for time in times {
-            let label = time.label
             lines.append(
-                TimeText.format(time.time, "yyyy年M月d日 EEE HH:mm") + " " + TimeText.zone(time.time) + "  "
-                    + label)
+                TimeText.format(time.time, .copySchedule) + " " + TimeText.zone(time.time) + "  " + time.label
+            )
         }
         lines.append(FeedReader.homepage.absoluteString)
         NSPasteboard.general.clearContents()
@@ -64,10 +64,14 @@ extension Controller {
     }
 
     @objc func testAlert() {
+        let language = WatchLanguage.current
         presenter.send(
             Notice(
-                heading: "Reset Watch 提醒测试", message: "此为测试。全站预告、重置确认和个人额度到期会分别提醒。", source: false,
-                preview: true))
+                heading: language.text("Reset Watch test", "Reset Watch 提醒测试"),
+                message: language.text(
+                    "This is a test. Announcements, confirmed resets and personal reminders arrive separately.",
+                    "此为测试。全站预告、重置确认和个人额度到期会分别提醒。"),
+                source: false, preview: true))
     }
 
     @objc func native() { presenter.toggleNative() }
@@ -83,8 +87,14 @@ extension Controller {
                 try service.register()
             }
         } catch {
+            let language = WatchLanguage.current
             presenter.banner(
-                Notice(heading: "未能修改登录项", message: "可在「系统设置 → 通用 → 登录项与扩展」中管理 Reset Watch。", source: false))
+                Notice(
+                    heading: language.text("Couldn’t update login items", "未能修改登录项"),
+                    message: language.text(
+                        "Manage Reset Watch in System Settings → General → Login Items & Extensions.",
+                        "可在「系统设置 → 通用 → 登录项与扩展」中管理 Reset Watch。"),
+                    source: false))
         }
     }
 
@@ -99,6 +109,7 @@ extension Controller {
 
     func menu(_ event: NSEvent?, fromStatus: Bool = false) {
         let m = NSMenu(title: "Reset Watch")
+        let language = WatchLanguage.current
         @discardableResult func add(
             _ title: String, _ action: Selector? = nil, to menu: NSMenu? = nil, flag: Bool = false,
             value: String? = nil
@@ -115,21 +126,25 @@ extension Controller {
             add(label).submenu = g
             return g
         }
-        add("本地时间  ·  " + TimeZone.autoupdatingCurrent.identifier + "  " + TimeText.zone(Date()))
+        add(
+            language.text("Local time", "本地时间") + "  ·  " + TimeZone.autoupdatingCurrent.identifier
+                + "  " + TimeText.zone(Date()))
         if let feed = tracking.forecast {
-            add("上次全站重置   " + TimeText.format(feed.last, "M月d日 HH:mm:ss"))
+            add(
+                language.text("Last site-wide reset", "上次全站重置") + "   "
+                    + TimeText.format(feed.last, .precise))
         }
         let pending = book.pending(Date())
         if !pending.isEmpty {
-            let schedule = group("全部预告（\(pending.count) 场）")
+            let schedule = group(
+                language.text("All announcements (\(pending.count))", "全部预告（\(pending.count) 场）"))
             for (i, t) in pending.enumerated() {
-                let label = t.label
                 add(
-                    "\(i+1)  " + TimeText.format(t.time, "yyyy/M/d  EEE  HH:mm:ss") + "  "
-                        + TimeText.zone(t.time) + "  " + label, to: schedule)
+                    "\(i+1)  " + TimeText.format(t.time, .schedule) + "  "
+                        + TimeText.zone(t.time) + "  " + t.label, to: schedule)
             }
             schedule.addItem(.separator())
-            add("复制全部预告时间", #selector(copyUpcoming), to: schedule)
+            add(language.text("Copy all reset times", "复制全部预告时间"), #selector(copyUpcoming), to: schedule)
         }
         let linked = book.recent.filter {
             $0.source != nil
@@ -137,53 +152,75 @@ extension Controller {
                     || $0.slots.contains { s in pending.contains(where: { $0.key == s.key }) })
         }
         if !linked.isEmpty {
-            let originals = group("查看预告原文 ↗")
+            let originals = group(language.text("Original announcements ↗", "查看预告原文 ↗"))
             for report in linked {
                 add(
-                    "发布于 " + TimeText.format(report.posted, "M月d日 HH:mm") + "   ↗", #selector(original(_:)),
-                    to: originals, value: report.source?.absoluteString)
+                    language.text("Posted ", "发布于 ") + TimeText.format(report.posted, .dateTime) + "   ↗",
+                    #selector(original(_:)), to: originals, value: report.source?.absoluteString)
             }
         }
         if let reading {
             for win in reading.ordered() {
-                if let r = win.resetsAt { add(win.name + "重置   " + TimeText.format(r, "M月d日 HH:mm:ss")) }
+                if let r = win.resetsAt {
+                    add(win.name + language.text(" resets   ", "重置   ") + TimeText.format(r, .precise))
+                }
             }
-            add("个人额度更新于 " + TimeText.format(reading.fetchedAt, "M月d日 HH:mm"))
+            add(
+                language.text("Quota updated ", "个人额度更新于 ") + TimeText.format(reading.fetchedAt, .dateTime)
+            )
         }
         if let error = userError { add(error) }
         m.addItem(.separator())
-        let site = group("全站提醒   ·   " + global.label)
+        let site = group(language.text("Site-wide alerts", "全站提醒") + "   ·   " + global.label)
         for mode in AlertStyle.allCases {
             add(mode.label, #selector(chooseGlobal(_:)), to: site, flag: mode == global, value: mode.rawValue)
         }
-        let account = group("个人提醒   ·   " + personal.label)
+        let account = group(language.text("Personal reminders", "个人提醒") + "   ·   " + personal.label)
         for mode in ReminderMode.allCases {
             add(
                 mode.label, #selector(choosePersonal(_:)), to: account, flag: mode == personal,
                 value: mode.rawValue)
         }
-        let list = group("最近提醒")
-        if history.isEmpty { add("暂无提醒", to: list) } else { for item in history { add(item, to: list) } }
-        add("测试通知", #selector(testAlert))
-        let nativeOn = presenter.usesSystem && presenter.nativeEnabled
-        add(nativeOn ? "使用 macOS 系统通知" : "改用 macOS 系统通知…", #selector(native), flag: nativeOn)
-        m.addItem(.separator())
-        add("刷新数据", #selector(refresh))
-        add("打开 Codex Reset", #selector(openSource))
-        let ready = prefs.stringArray(forKey: "widgetFamilies") ?? []
-        add(ready.isEmpty ? "桌面右键 → 编辑小组件 → Reset Watch" : "系统小组件已添加")
-        add("在小组件显示个人额度", #selector(toggleWidgetQuota), flag: !prefs.bool(forKey: "hideWidgetQuota"))
-        if prefs.object(forKey: "summaryWritten") != nil && !prefs.bool(forKey: "summaryWritten") {
-            add("小组件同步失败，桌面可能仍显示旧数据")
+        let list = group(language.text("Recent alerts", "最近提醒"))
+        if history.isEmpty {
+            add(language.text("No alerts yet", "暂无提醒"), to: list)
+        } else {
+            for item in history { add(item, to: list) }
         }
-        add("显示独立桌面卡片", #selector(toggleCard), flag: showCard)
-        if showCard { add("移回主屏左上角", #selector(resetPosition)) }
+        add(language.text("Test notification", "测试通知"), #selector(testAlert))
+        let nativeOn = presenter.usesSystem && presenter.nativeEnabled
+        add(
+            nativeOn
+                ? language.text("Use macOS notifications", "使用 macOS 系统通知")
+                : language.text("Switch to macOS notifications…", "改用 macOS 系统通知…"),
+            #selector(native), flag: nativeOn)
+        m.addItem(.separator())
+        add(language.text("Refresh", "刷新数据"), #selector(refresh))
+        add(language.text("Open Codex Reset", "打开 Codex Reset"), #selector(openSource))
+        let ready = prefs.stringArray(forKey: "widgetFamilies") ?? []
+        add(
+            ready.isEmpty
+                ? language.text(
+                    "Right-click desktop → Edit Widgets → Reset Watch", "桌面右键 → 编辑小组件 → Reset Watch")
+                : language.text("Widget added", "系统小组件已添加"))
+        add(
+            language.text("Show personal quota in widget", "在小组件显示个人额度"),
+            #selector(toggleWidgetQuota), flag: !prefs.bool(forKey: "hideWidgetQuota"))
+        if prefs.object(forKey: "summaryWritten") != nil && !prefs.bool(forKey: "summaryWritten") {
+            add(language.text("Widget sync failed. Data may be out of date.", "小组件同步失败，桌面可能仍显示旧数据"))
+        }
+        add(language.text("Show separate desktop card", "显示独立桌面卡片"), #selector(toggleCard), flag: showCard)
+        if showCard {
+            add(language.text("Move to top left of main display", "移回主屏左上角"), #selector(resetPosition))
+        }
         let status = SMAppService.mainApp.status
         add(
-            status == .requiresApproval ? "在系统设置中允许登录时启动…" : "登录时启动", #selector(login),
-            flag: status == .enabled)
+            status == .requiresApproval
+                ? language.text("Allow launch at login in System Settings…", "在系统设置中允许登录时启动…")
+                : language.text("Launch at login", "登录时启动"),
+            #selector(login), flag: status == .enabled)
         m.addItem(.separator())
-        add("退出并暂停提醒", #selector(quit))
+        add(language.text("Quit and pause alerts", "退出并暂停提醒"), #selector(quit))
         unread = false
         prefs.set(false, forKey: "unread")
         render()

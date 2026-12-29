@@ -7,7 +7,9 @@ extension Snapshot {
             generated: model.reading?.fetchedAt ?? model.now,
             last: model.feed?.last,
             times: model.slots.map { Slot(time: $0.time, deadline: $0.deadline) },
-            account: model.windows.map { Quota(remaining: $0.remaining, name: $0.name, reset: $0.resetsAt) },
+            account: model.windows.map {
+                Quota(remaining: $0.remaining, minutes: $0.windowDurationMins, reset: $0.resetsAt)
+            },
             updated: model.feed?.updated, untimedUntil: model.untimedUntil)
     }
 }

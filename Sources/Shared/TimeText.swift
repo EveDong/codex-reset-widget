@@ -1,13 +1,36 @@
 import Foundation
 
 enum TimeText {
+    enum Style {
+        case time, day, weekday, shortWeekday, dayWithWeekday
+        case dateTime, precise, compact, withWeekday, compactWeekday
+        case history, schedule, copySchedule
 
-    static func format(_ date: Date, _ format: String) -> String {
+        func pattern(in language: WatchLanguage) -> String {
+            switch self {
+            case .time: return "HH:mm"
+            case .day: return language.text("MMM d", "M月d日")
+            case .weekday: return "EEEE"
+            case .shortWeekday: return "EEE"
+            case .dayWithWeekday: return language.text("EEE, MMM d", "M月d日 EEE")
+            case .dateTime: return language.text("MMM d HH:mm", "M月d日 HH:mm")
+            case .precise: return language.text("MMM d HH:mm:ss", "M月d日 HH:mm:ss")
+            case .compact: return language.text("MMM d HH:mm", "M/d HH:mm")
+            case .withWeekday: return language.text("EEE, MMM d HH:mm", "M月d日 EEE HH:mm")
+            case .compactWeekday: return language.text("EEE, MMM d HH:mm", "M/d EEE HH:mm")
+            case .history: return language.text("MMM d HH:mm", "MM/dd HH:mm")
+            case .schedule: return language.text("EEE, MMM d, yyyy  HH:mm:ss", "yyyy/M/d  EEE  HH:mm:ss")
+            case .copySchedule: return language.text("EEE, MMM d, yyyy HH:mm", "yyyy年M月d日 EEE HH:mm")
+            }
+        }
+    }
+
+    static func format(_ date: Date, _ style: Style, language: WatchLanguage = .current) -> String {
         let f = DateFormatter()
-        f.locale = Locale(identifier: "zh_CN")
+        f.locale = language.locale
         f.calendar = Calendar(identifier: .gregorian)
         f.timeZone = .autoupdatingCurrent
-        f.dateFormat = format
+        f.dateFormat = style.pattern(in: language)
         return f.string(from: date)
     }
 

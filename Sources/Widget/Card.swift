@@ -11,11 +11,16 @@ struct ResetEntry: TimelineEntry {
     var slots: [Snapshot.Slot] { snapshot?.pending(at: date) ?? [] }
     var hidesQuota: Bool { snapshot?.hidesQuota == true }
     var stale: Bool { failed || (snapshot.map { $0.staleAt <= date } ?? false) }
-    var countText: String? { slots.count > 1 ? "\(slots.count) 场" : nil }
-    var emptyForecastText: String {
+    func countText(_ language: WatchLanguage) -> String? {
+        let count = slots.count
+        return count > 1 ? language.text("\(count) resets", "\(count) 场") : nil
+    }
+
+    func emptyForecastText(_ language: WatchLanguage) -> String {
         if preview { return "––:––" }
-        if let expiry = snapshot?.untimedUntil, expiry > date { return "时间待定" }
-        return stale || snapshot?.last == nil ? "等待同步" : "暂无预告"
+        if let expiry = snapshot?.untimedUntil, expiry > date { return language.text("Time TBD", "时间待定") }
+        return stale || snapshot?.last == nil
+            ? language.text("Syncing…", "等待同步") : language.text("None announced", "暂无预告")
     }
 }
 
@@ -35,6 +40,12 @@ struct CardContent: View {
     let large: Bool
     let monochrome: Bool
     @Environment(\.colorScheme) private var scheme
+    @Environment(\.locale) private var locale
+
+    private var language: WatchLanguage { WatchLanguage(locale: locale) }
+    private func format(_ date: Date, _ pattern: TimeText.Style) -> String {
+        TimeText.format(date, pattern, language: language)
+    }
 
     private var palette: WatchPalette { WatchPalette(dark: scheme == .dark, monochrome: monochrome) }
     private var next: Snapshot.Slot? { entry.slots.first }
@@ -46,21 +57,25 @@ struct CardContent: View {
     }
     private var quotaColor: Color { (remaining ?? 100) <= 15 ? palette.low : palette.quota }
     private var quotaLabel: String {
-        if entry.hidesQuota { return "个人额度" }
+        if entry.hidesQuota { return language.text("Your quota", "个人额度") }
         if let snapshot = entry.snapshot, account != nil, snapshot.quotaStaleAt <= entry.date {
-            return "额度缓存"
+            return language.text("Cached quota", "额度缓存")
         }
-        return (account?.name ?? "个人额度") + "剩余"
+        guard let account else { return language.text("Your quota", "个人额度剩余") }
+        if !large && !language.isChinese { return language.quotaName(minutes: account.minutes) }
+        return language.quotaRemaining(minutes: account.minutes, compact: false)
     }
     private var quotaValue: String {
-        if entry.hidesQuota { return "已隐藏" }
+        if entry.hidesQuota { return language.text("Hidden", "已隐藏") }
         if let remaining { return "\(remaining)%" }
-        return account == nil ? "未同步" : "更新中"
+        return account == nil ? language.text("Not synced", "未同步") : language.text("Updating", "更新中")
     }
     private var status: String {
-        guard let state = entry.snapshot else { return entry.preview ? "" : "同步延迟" }
-        return TimeText.format(state.updated ?? state.generated, entry.stale ? "M/d HH:mm" : "HH:mm")
-            + (entry.stale ? " 缓存" : " 更新")
+        guard let state = entry.snapshot else { return entry.preview ? "" : language.text("Delayed", "同步延迟") }
+        let stamp = format(state.updated ?? state.generated, entry.stale ? .compact : .time)
+        return entry.stale
+            ? language.text("Cached \(stamp)", "\(stamp) 缓存")
+            : language.text("Updated \(stamp)", "\(stamp) 更新")
     }
 
     private var header: some View {
@@ -72,7 +87,8 @@ struct CardContent: View {
                 .accessibilityHidden(true)
             Text("Codex Reset")
                 .font(.system(size: large ? 15 : 14, weight: .semibold))
-                .accessibilityLabel("Codex Reset，查看 codex-reset.com")
+                .accessibilityLabel(
+                    language.text("Codex Reset, open codex-reset.com", "Codex Reset，查看 codex-reset.com"))
             Spacer(minLength: 4)
             if !status.isEmpty {
                 Text(status).foregroundStyle(entry.stale ? palette.forecast : palette.subtle)
@@ -86,10 +102,13 @@ struct CardContent: View {
 
     private var nextLabel: some View {
         HStack(spacing: 6) {
-            Text(next?.label ?? "下次全站重置")
-                .font(.system(size: large ? 14 : 12, weight: .medium))
-                .foregroundStyle(palette.subtle)
-            if let count = entry.countText {
+            Text(
+                next.map { language.slotLabel(deadline: $0.deadline) }
+                    ?? language.text("Next site-wide reset", "下次全站重置")
+            )
+            .font(.system(size: large ? 14 : 12, weight: .medium))
+            .foregroundStyle(palette.subtle)
+            if let count = entry.countText(language) {
                 Text(count)
                     .font(.system(size: large ? 12 : 11, weight: .semibold))
                     .padding(.horizontal, 6).padding(.vertical, 1)
@@ -105,22 +124,22 @@ struct CardContent: View {
             nextLabel
             if let slot = next {
                 HStack(spacing: large ? 12 : 10) {
-                    Text(TimeText.format(slot.time, "HH:mm"))
+                    Text(format(slot.time, .time))
                         .font(.system(size: timeSize, weight: .medium, design: .rounded))
                         .tracking(-timeSize * 0.035)
                         .monospacedDigit()
                         .layoutPriority(1)
                     if large { Spacer(minLength: 0) }
                     VStack(alignment: large ? .trailing : .leading, spacing: large ? 2 : 1) {
-                        Text(TimeText.format(slot.time, "M月d日"))
+                        Text(format(slot.time, .day))
                             .font(.system(size: large ? 19 : 13, weight: .medium))
-                        Text(TimeText.format(slot.time, large ? "EEEE" : "EEE"))
+                        Text(format(slot.time, large ? .weekday : .shortWeekday))
                             .font(.system(size: large ? 14 : 12))
                             .foregroundStyle(palette.subtle)
                     }
                 }
             } else {
-                Text(entry.emptyForecastText)
+                Text(entry.emptyForecastText(language))
                     .font(.system(size: large ? 31 : 23, weight: .medium))
                     .frame(height: timeSize * 1.15, alignment: .leading)
             }
@@ -146,13 +165,19 @@ struct CardContent: View {
     private var smallQuota: some View {
         VStack(alignment: .trailing, spacing: 3) {
             Text(quotaLabel).font(.system(size: 12, weight: .medium)).foregroundStyle(palette.subtle)
-            Text(quotaValue)
-                .font(.system(size: remaining == nil ? 16 : 26, weight: .semibold, design: .rounded))
-                .foregroundStyle(remaining == nil ? palette.subtle : quotaColor)
-                .monospacedDigit().frame(height: 31)
+            HStack(alignment: .firstTextBaseline, spacing: 3) {
+                Text(quotaValue)
+                    .font(.system(size: remaining == nil ? 16 : 26, weight: .semibold, design: .rounded))
+                    .monospacedDigit()
+                if !language.isChinese && remaining != nil {
+                    Text("left").font(.system(size: 12, weight: .medium))
+                }
+            }
+            .foregroundStyle(remaining == nil ? palette.subtle : quotaColor)
+            .frame(height: 31)
             if remaining != nil { bar }
         }
-        .frame(width: 78, alignment: .trailing)
+        .frame(width: language.isChinese ? 78 : 88, alignment: .trailing)
         .accessibilityElement(children: .combine)
         .privacySensitive()
     }
@@ -182,9 +207,9 @@ struct CardContent: View {
                 Text(fallback)
             } else if let date {
                 if large {
-                    Text(TimeText.format(date, "M月d日 EEE")).foregroundStyle(palette.subtle)
+                    Text(format(date, .dayWithWeekday)).foregroundStyle(palette.subtle)
                 }
-                Text(TimeText.format(date, large ? "HH:mm" : "M/d HH:mm"))
+                Text(format(date, large ? .time : .compact))
                     .font(.system(size: large ? 15 : 12, weight: .medium))
                     .foregroundStyle(forecast ? palette.forecast : palette.primary)
             } else {
@@ -196,14 +221,21 @@ struct CardContent: View {
     }
 
     private var history: some View {
-        detail(large || remaining == nil ? "上次全站重置" : "上次全站", date: entry.snapshot?.last)
+        let label =
+            large || remaining == nil
+            ? language.text("Last site-wide reset", "上次全站重置") : language.text("Last reset", "上次全站")
+        return detail(label, date: entry.snapshot?.last)
     }
     @ViewBuilder private var personal: some View {
         // Quota already communicates hidden, missing or expired data.
         if remaining != nil, let account {
+            let label =
+                large
+                ? language.quotaName(minutes: account.minutes) + language.text(" resets", "重置")
+                : language.text("Your reset", "个人重置")
             detail(
-                large ? account.name + "重置" : "个人重置",
-                date: account.reset, fallback: account.reset == nil ? "时间待定" : nil
+                label, date: account.reset,
+                fallback: account.reset == nil ? language.text("Time TBD", "时间待定") : nil
             ).privacySensitive()
         }
     }
@@ -238,7 +270,7 @@ struct CardContent: View {
                 Spacer(minLength: 6)
                 VStack(spacing: 6) {
                     ForEach(extras, id: \.time) { slot in
-                        detail(slot.label, date: slot.time, forecast: true)
+                        detail(language.slotLabel(deadline: slot.deadline), date: slot.time, forecast: true)
                     }
                 }
             }

@@ -4,12 +4,45 @@ struct Snapshot: Codable, Equatable {
     struct Slot: Codable, Equatable {
         let time: Date
         let deadline: Bool
-        var label: String { deadline ? "预计最晚重置" : "预告时间" }
     }
     struct Quota: Codable, Equatable {
         let remaining: Int
-        let name: String
+        let minutes: Int?
         let reset: Date?
+
+        init(remaining: Int, minutes: Int?, reset: Date?) {
+            self.remaining = remaining
+            self.minutes = minutes
+            self.reset = reset
+        }
+
+        // v1.3 stored a localized label. Only decode that field for old summaries.
+        private enum LegacyKey: String, CodingKey { case name }
+        init(from decoder: Decoder) throws {
+            let data = try decoder.container(keyedBy: CodingKeys.self)
+            remaining = try data.decode(Int.self, forKey: .remaining)
+            reset = try data.decodeIfPresent(Date.self, forKey: .reset)
+            if let value = try data.decodeIfPresent(Int.self, forKey: .minutes) {
+                minutes = value
+            } else {
+                let legacy = try decoder.container(keyedBy: LegacyKey.self)
+                minutes = Self.legacyDuration(try legacy.decodeIfPresent(String.self, forKey: .name))
+            }
+        }
+
+        private static func legacyDuration(_ name: String?) -> Int? {
+            guard let name else { return nil }
+            if name == "周额度" || name.contains("每周") { return 10080 }
+            if name == "每日额度" { return 1440 }
+            let parts = name.split(separator: " ")
+            guard parts.count == 2, let n = Int(parts[0]), n > 0, n <= Int.max / 1440 else { return nil }
+            switch parts[1] {
+            case "天额度": return n * 1440
+            case "小时额度": return n * 60
+            case "分钟额度": return n
+            default: return nil
+            }
+        }
     }
     var generated: Date
     var last: Date?
@@ -29,7 +62,7 @@ struct Snapshot: Codable, Equatable {
     }
 
     var preferred: Quota? {
-        account.first { $0.name == "周额度" || $0.name.contains("每周") } ?? account.first
+        account.first { $0.minutes == 10080 } ?? account.first
     }
     var staleAt: Date { (updated ?? generated).addingTimeInterval(3600) }
     var quotaStaleAt: Date { generated.addingTimeInterval(3600) }

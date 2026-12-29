@@ -35,7 +35,7 @@ final class Banner: NSView {
         super.init(frame: NSRect(x: 0, y: 0, width: 380, height: 116))
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
-        setAccessibilityLabel(item.heading + "。" + item.message)
+        setAccessibilityLabel(item.heading + WatchLanguage.current.text(". ", "。") + item.message)
     }
 
     required init?(coder: NSCoder) { fatalError() }
@@ -44,6 +44,7 @@ final class Banner: NSView {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override func draw(_ rect: NSRect) {
+        let language = WatchLanguage.current
         Ink.surface(bounds, radius: 19)
         Ink.mark(NSRect(x: 16, y: 16, width: 27, height: 27))
         Ink.text(notice.heading, 54, 27, 15, .semibold, Ink.white, maxWidth: 285)
@@ -51,14 +52,27 @@ final class Banner: NSView {
         let format = NSMutableParagraphStyle()
         format.lineBreakMode = .byWordWrapping
         format.lineSpacing = 2
-        (notice.message as NSString).draw(
-            with: NSRect(x: 54, y: 45, width: 310, height: 43),
-            options: [.usesLineFragmentOrigin, .usesFontLeading],
-            attributes: [.font: Ink.font(13, .regular), .foregroundColor: Ink.white, .paragraphStyle: format])
+        let box = NSRect(x: 54, y: 45, width: 310, height: 43)
+        let options: NSString.DrawingOptions = [.usesLineFragmentOrigin, .usesFontLeading]
+        let message = notice.message as NSString
+        var attributes: [NSAttributedString.Key: Any] = [
+            .foregroundColor: Ink.white, .paragraphStyle: format,
+        ]
+        // A reset announcement can include two dates and their individual UTC offsets.
+        for size: CGFloat in [13, 12, 11] {
+            attributes[.font] = Ink.font(size, .regular)
+            let measured = message.boundingRect(
+                with: NSSize(width: box.width, height: .greatestFiniteMagnitude),
+                options: options, attributes: attributes)
+            if measured.height <= box.height { break }
+        }
+        message.draw(with: box, options: options, attributes: attributes)
         Ink.text(
-            notice.preview ? "测试通知" : notice.source ? "codex-reset.com ↗" : "查看桌面组件", 54, 95, 11, .medium,
-            Ink.mint)
-        Ink.text("知道了", 318, 95, 12, .medium, Ink.muted)
+            notice.preview
+                ? language.text("Test notification", "测试通知")
+                : notice.source ? "codex-reset.com ↗" : language.text("View details", "查看桌面组件"),
+            54, 95, 11, .medium, Ink.mint)
+        Ink.text(language.text("Dismiss", "知道了"), 318, 95, 12, .medium, Ink.muted, maxWidth: 46)
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -95,9 +109,13 @@ final class Banner: NSView {
                 self.nativeEnabled = allowed
                 UserDefaults.standard.set(allowed, forKey: "useSystem")
                 if !allowed {
+                    let language = WatchLanguage.current
                     self.banner(
                         Notice(
-                            heading: "将继续使用组件横幅", message: "如需系统通知，请在系统设置的「通知」中允许 Reset Watch 提醒。",
+                            heading: language.text("Using Reset Watch banners", "将继续使用组件横幅"),
+                            message: language.text(
+                                "To use macOS alerts, allow Reset Watch in System Settings → Notifications.",
+                                "如需系统通知，请在系统设置的「通知」中允许 Reset Watch 提醒。"),
                             source: false))
                 }
             }

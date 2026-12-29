@@ -3,11 +3,12 @@ import Foundation
 struct Slot: Codable, Equatable {
     var time: Date
     var deadline: Bool
-    var label: String { deadline ? "预计最晚重置" : "预告时间" }
+    var label: String { WatchLanguage.current.slotLabel(deadline: deadline) }
     var key: Int { Int(time.timeIntervalSince1970 / 60) }
 
     func text(compact: Bool = false) -> String {
-        TimeText.format(time, compact ? "M/d HH:mm" : "M月d日 EEE HH:mm") + (deadline ? " 前" : "")
+        let when = TimeText.format(time, compact ? .compact : .withWeekday)
+        return deadline ? WatchLanguage.current.text("By \(when)", "\(when) 前") : when
     }
 }
 
@@ -157,14 +158,29 @@ struct ScheduleBook: Codable {
         consumed = consumed.filter { $0 >= Int(now.timeIntervalSince1970 / 60) - 1440 }
         guard original != nil, mode == .both else { return [] }
         let added = pending(now).filter { !previousTimes.contains($0.key) }
+        let language = WatchLanguage.current
         if !added.isEmpty {
-            let title = revised ? "Codex 重置预告时间有变" : "Codex 新增 \(added.count) 场重置预告"
+            let title =
+                revised
+                ? language.text("Codex reset time changed", "Codex 重置预告时间有变")
+                : language.text(
+                    added.count == 1
+                        ? "New Codex reset announced" : "\(added.count) new Codex resets announced",
+                    "Codex 新增 \(added.count) 场重置预告")
             let text = added.prefix(2).map { $0.text(compact: true) + " " + TimeText.zone($0.time) }.joined(
-                separator: "、")
-            let end = added.count > 2 ? "等，菜单栏可看全部。" : "。"
+                separator: language.text(" · ", "、"))
+            let end =
+                added.count > 2
+                ? language.text(". See all in the menu bar.", "等，菜单栏可看全部。")
+                : language.text(".", "。")
             return [Notice(heading: title, message: text + end)]
         } else if untimed {
-            return [Notice(heading: "Codex 新的重置预告", message: "具体时间待定，请查看公告原文。")]
+            return [
+                Notice(
+                    heading: language.text("New Codex reset announced", "Codex 新的重置预告"),
+                    message: language.text(
+                        "Time to be announced. Check the original post.", "具体时间待定，请查看公告原文。"))
+            ]
         }
         return []
     }

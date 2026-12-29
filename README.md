@@ -5,11 +5,13 @@
 Track Codex resets and your remaining quota on the Mac desktop. A native WidgetKit widget shows the next reset in your local time. The menu bar app keeps the schedule up to date and sends alerts when a reset is announced, rescheduled, or confirmed.
 
 <p>
-  <img src="Docs/medium.png" width="344" alt="Medium widget showing the next announced reset and the percentage of weekly quota remaining" />
-  <img src="Docs/large.png" width="344" alt="Large widget listing three upcoming resets and the weekly quota reset time" />
+  <img src="Docs/medium-en.png" width="344" alt="Medium widget showing the next announced reset and the percentage of weekly quota remaining" />
+  <img src="Docs/large-en.png" width="344" alt="Large widget listing three upcoming resets and the weekly quota reset time" />
 </p>
 
-The medium widget highlights the next reset. The large widget lists up to three. Both show the total when several resets are scheduled. The previews use sample data. The app and widget currently display labels in Simplified Chinese.
+The medium widget highlights the next reset. The large widget lists up to three. Both show the total when several resets are scheduled. The previews use sample data.
+
+The widget, menu bar, and new alerts follow your Mac’s preferred language. If you use Chinese, you’ll see Simplified Chinese. Otherwise, you’ll see English. Dates and weekdays follow the display language. Times use your local time zone and a 24-hour clock.
 
 Reset Watch is an independent project with no affiliation with OpenAI. The OpenAI logo identifies the service. Public announcements come from [Codex Reset](https://codex-reset.com/), a community site.
 
@@ -30,23 +32,23 @@ The build uses an ad hoc signature. For daily use, quit the test copy, move the 
 ## Set up the widget and alerts
 
 1. Right-click the desktop and choose **Edit Widgets**. Search for **Reset Watch** or **Codex Reset** and add the medium or large widget.
-2. Click the circular arrow in the menu bar. Open **全部预告** (all announcements) to see or copy the full schedule with UTC offsets. Use **全站提醒** and **个人提醒** to set site-wide and personal alerts separately.
-3. Choose **测试通知** (test notification) to check the banner. You can enable macOS notifications and launch at login independently. Keep the menu bar app running to receive alerts.
+2. Click the circular arrow in the menu bar. Open **All announcements** to see or copy the full schedule with UTC offsets. Use **Site-wide alerts** and **Personal reminders** to set site-wide and personal alerts separately.
+3. Choose **Test notification** to check the banner. You can enable macOS notifications and launch at login independently. Keep the menu bar app running to receive alerts.
 
 **Personal quota is optional.** Install the official ChatGPT or Codex app in `/Applications` and sign in to Codex to see your quota. Public announcements still work if Reset Watch cannot verify a bundled Codex CLI.
 
-To hide the percentage and personal reset time on the widget, uncheck **在小组件显示个人额度**. The menu bar and personal alerts stay active. Check the desktop before sharing your screen because macOS may delay the refresh.
+To hide the percentage and personal reset time on the widget, uncheck **Show personal quota in widget**. The menu bar and personal alerts stay active. Check the desktop before sharing your screen because macOS may delay the refresh.
 
 ## Read the widget
 
 | Label | Meaning |
 | --- | --- |
-| 预计最晚重置 | **Expected by.** The announcement gives an estimated deadline. The actual reset may be earlier or later. The widget removes this entry at the displayed time. |
-| 预告时间 | **Scheduled time.** The announcement specifies a time for this reset. |
-| 上次全站重置 | **Last site-wide reset.** The community feed reported this event. Check the personal quota returned by Codex for your own account. |
-| 周额度剩余 | **Weekly quota remaining.** The widget prefers the weekly window and shows only limits reported for your account. It never assumes a five-hour limit. |
-| 时间待定 | **Time to be announced.** An announcement has no usable time yet. It stays visible for up to 48 hours and clears when a reset is confirmed. |
-| 缓存 | **Cached.** The data is old or a refresh failed. Check the menu bar for sync status. |
+| Expected by | The announcement gives an estimated deadline. The actual reset may be earlier or later. The widget removes this entry at the displayed time. |
+| Scheduled for | The announcement specifies a time for this reset. |
+| Last site-wide reset | The community feed reported this event. Check the personal quota returned by Codex for your own account. |
+| Weekly quota remaining | The widget prefers the weekly window and shows only limits reported for your account. It never assumes a five-hour limit. |
+| Time TBD | An announcement has no usable time yet. It stays visible for up to 48 hours and clears when a reset is confirmed. |
+| Cached | The data is old or a refresh failed. Check the menu bar for sync status. |
 
 The bar shows how much quota remains. At 15% or below, it switches to a warning color. The percentage and bar remain readable in monochrome.
 
@@ -68,4 +70,4 @@ The bar shows how much quota remains. At 15% or below, it switches to a warning 
 | [Sources/Widget](Sources/Widget) | WidgetKit timelines, SwiftUI views, and monochrome support |
 | [Tests](Tests) | Mock CLI, public data fixtures, time zones, permissions, networking, and UI tests |
 
-Tests run offline without an account. They render `.build/preview0.png` through `.build/preview7.png`. The images above use previews 2 and 3. See [Security and privacy](SECURITY.md) for data flows, signing, and release guidance.
+Tests run offline without an account. They render eight states per language in `.build/`, from `preview-en0.png` through `preview-en7.png` in English and `preview0.png` through `preview7.png` in Chinese. The images above use English previews 2 and 3. See [Security and privacy](SECURITY.md) for data flows, signing, and release guidance.

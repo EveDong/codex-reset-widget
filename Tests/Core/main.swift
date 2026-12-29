@@ -33,6 +33,42 @@ func restored(_ state: Tracking) throws -> Tracking {
     try JSONDecoder().decode(Tracking.self, from: JSONEncoder().encode(state))
 }
 
+let zh = WatchLanguage.current.isChinese
+if let index = CommandLine.arguments.firstIndex(of: "-AppleLanguages"),
+    let languages = CommandLine.arguments.dropFirst(index + 1).first
+{
+    if languages == "(zh-Hans)" { check(zh, "Chinese language override took effect") }
+    if languages == "(en)" { check(!zh, "English language override took effect") }
+}
+let changedTitle = zh ? "Codex 重置预告时间有变" : "Codex reset time changed"
+let confirmedTitle = zh ? "Codex 全站重置已确认" : "Codex site-wide reset confirmed"
+let announcedTitle = zh ? "Codex 新的重置预告" : "New Codex reset announced"
+check(
+    AlertStyle.both.label == (zh ? "全站重置预告和确认" : "Announcements and confirmations"),
+    "localized site-wide alert mode")
+check(ReminderMode.reset.label == (zh ? "重置时" : "At reset"), "localized personal reminder mode")
+let localMorning = Calendar(identifier: .gregorian).date(
+    from: DateComponents(year: 2027, month: 1, day: 1, hour: 9, minute: 5))!
+check(
+    TimeText.format(localMorning, .dateTime) == (zh ? "1月1日 09:05" : "Jan 1 09:05"),
+    "notification dates follow the language and retain local 24-hour time")
+check(
+    TimeText.dateTime(localMorning) == (zh ? "1月1日 周五 09:05" : "Fri, Jan 1 09:05"),
+    "personal reminders use the localized weekday")
+check(
+    TimeText.format(localMorning, .history) == (zh ? "01/01 09:05" : "Jan 1 09:05"),
+    "history timestamps use the compact local format")
+check(
+    TimeText.format(localMorning, .copySchedule) == (zh ? "2027年1月1日 周五 09:05" : "Fri, Jan 1, 2027 09:05"),
+    "copied schedules include the year and local weekday")
+for error in [UsageReader.Failure.missingCLI, .untrustedCLI, .connection, .timeout, .unavailable, .noWindows]
+{
+    let text = error.errorDescription ?? ""
+    check(
+        !text.isEmpty && (text.range(of: #"\p{Han}"#, options: .regularExpression) != nil) == zh,
+        "localized CLI error \(error)")
+}
+
 let blank = try sample(0)
 let first = try sample(120, signal: 60, end: 900, target: 600)
 let changed = try sample(240, signal: 60, end: 1200)
@@ -65,15 +101,13 @@ check(onboard.forecast == first, "first launch retains baseline")
 onboard = try restored(onboard)
 check(onboard.accept(first, mode: .both, now: at(150)) == nil, "no replay after relaunch")
 check(
-    onboard.accept(changed, mode: .both, now: at(240))?.heading.contains("有变") == true,
+    onboard.accept(changed, mode: .both, now: at(240))?.heading == changedTitle,
     "same signal with a new deadline")
 check(onboard.accept(changed, mode: .both, now: at(270)) == nil, "changed deadline sent once")
 let advance = try sample(280, signal: 60, end: 1200)
 check(onboard.accept(advance, mode: .both, now: at(280)) == nil, "feed refresh alone produces no alert")
 let notice = onboard.accept(confirmed, mode: .both, now: at(360))
-check(
-    notice?.heading.contains("已确认") == true && notice?.heading.contains("预告") == false,
-    "confirmation supersedes earlier watch")
+check(notice?.heading == confirmedTitle, "confirmation supersedes earlier watch")
 check(onboard.accept(confirmed, mode: .both, now: at(361)) == nil, "confirmed reset sent once")
 check(
     onboard.accept(first, mode: .both, now: at(400)) == nil && onboard.forecast == confirmed,
@@ -84,7 +118,7 @@ check(
     "last reset cannot decrease")
 let both = onboard.accept(combined, mode: .both, now: at(480))
 check(
-    both?.heading.contains("已确认") == true && both?.heading.contains("预告") == true,
+    both?.heading == (zh ? "Codex 全站重置已确认，另有新预告" : "Codex reset confirmed · New forecast"),
     "new watch and confirmation in one notice")
 onboard = try restored(onboard)
 check(
@@ -96,7 +130,7 @@ for mode in [AlertStyle.both, .confirmed, .off] {
     check(t.accept(blank, mode: mode, now: base) == nil, "baseline \(mode)")
     let n = t.accept(first, mode: mode, now: at(120))
     check((n != nil) == (mode == .both), "watch delivery \(mode)")
-    check(n?.heading.contains("已确认") != true, "a watch alone never confirms a reset")
+    check(n == nil || n?.heading == announcedTitle, "a watch alone never confirms a reset")
     let c = t.accept(confirmed, mode: mode, now: at(360))
     check((c != nil) == (mode != .off), "confirmation delivery \(mode)")
     check(
@@ -118,7 +152,7 @@ offline.failure(FeedError.retry(at(900)), at: at(195))
 check(offline.earliest(at(195)) == at(900), "honor server retry-after")
 let recovered = try sample(900, last: 600)
 check(
-    offline.accept(recovered, mode: .both, now: at(900))?.heading.contains("已确认") == true,
+    offline.accept(recovered, mode: .both, now: at(900))?.heading == confirmedTitle,
     "catch up on confirmation after outage")
 check(offline.accept(recovered, mode: .both, now: at(901)) == nil, "recovery confirmation sent once")
 check(FeedReader.retryTime("600", now: base) == at(600), "seconds retry-after")
@@ -144,6 +178,8 @@ let sampleUsage: [String: Any] = [
 ]
 let windows = try UsageReader.windows(from: sampleUsage)
 check(windows.count == 2 && windows.first?.remaining == 98, "codex bucket preferred over legacy")
+check(windows[0].name == (zh ? "周额度" : "Weekly quota"), "localized weekly window")
+check(windows[1].name == (zh ? "5 小时额度" : "5-hour quota"), "localized five-hour window")
 check(windows.last?.resetsAt == at(-120) && windows.last?.remaining == 1, "Unix seconds and fractional usage")
 let unknown = try UsageReader.windows(from: ["rateLimits": ["primary": ["usedPercent": 0]]])
 check(
@@ -199,10 +235,22 @@ check(
 check(Reminder.ready(groups, now: at(86400), past: []).isEmpty, "mixed catch-up expires at 24 hours")
 let advanceNotice = groups[0].notice
 let resetNotice = groups[1].notice
+check(
+    advanceNotice.heading == (zh ? "Codex 周额度、5 小时额度即将重置" : "Upcoming Codex quota reset"),
+    "localized advance reminder")
+check(
+    resetNotice.heading == (zh ? "Codex 周额度、5 小时额度已到重置时间" : "Codex quota reset due"),
+    "localized personal reminder distinguishes due time from confirmation")
+check(
+    windows.allSatisfy { (resetNotice.heading + resetNotice.message).contains($0.name) },
+    "grouped notification identifies every affected quota")
 check(advanceNotice.forDelivery(at: at(-1)) == advanceNotice, "held advance valid before reset")
 check(advanceNotice.forDelivery(at: base) == nil, "held advance expires at reset")
 check(resetNotice.forDelivery(at: at(17999)) == resetNotice, "held group retains both active windows")
 let trimmed = resetNotice.forDelivery(at: at(18000))
+check(
+    trimmed.map { !($0.heading + $0.message).contains(windows[1].name) } == true,
+    "localized catch-up notification excludes expired windows")
 check(
     trimmed?.reminder?.windows == [windows[0]] && trimmed?.reminder?.id == groups[1].id,
     "held group expires short window only")
@@ -210,8 +258,9 @@ check(resetNotice.forDelivery(at: at(86400)) == nil, "held personal notification
 check(resetNotice.message.contains(TimeText.zone(base)), "personal notice uses the offset at reset")
 check(notice?.forDelivery(at: at(86400)) == notice, "public notice kept through sleep")
 check(
-    TimeText.compact(-1) == "0秒" && TimeText.compact(0.5) == "1秒", "countdown clamps negative and rounds up")
-check(TimeText.compact(86400) == "1天00时00分", "day boundary")
+    TimeText.compact(-1) == (zh ? "0秒" : "0s") && TimeText.compact(0.5) == (zh ? "1秒" : "1s"),
+    "countdown clamps negative and rounds up")
+check(TimeText.compact(86400) == (zh ? "1天00时00分" : "1d 00h 00m"), "day boundary")
 
 // Multi-reset plans, single-post announcements, and the public event archive.
 let pub = at(-60)
@@ -234,7 +283,8 @@ var multiFeed = try sample(3, signal: 0, end: 3600)
 multiFeed.announcements = [firstPost, nextPost]
 let added = planner.update(multiFeed, now: at(3), mode: .both)
 check(
-    added.count == 1 && added.first?.heading.contains("4 场") == true, "one grouped notice for all new slots")
+    added.count == 1 && added.first?.heading == (zh ? "Codex 新增 4 场重置预告" : "4 new Codex resets announced"),
+    "one grouped notice for all new slots")
 check(
     planner.pending(at(3)).map(\.time) == [at(3600), at(90000), at(176400), at(262800)],
     "chronological union and dedup")
@@ -261,7 +311,7 @@ var edit = nextPost
 edit.slots[1].time = at(264600)
 newTime.announcements = [edit]
 check(
-    planner.update(newTime, now: at(90060), mode: .both).first?.heading.contains("有变") == true,
+    planner.update(newTime, now: at(90060), mode: .both).first?.heading == changedTitle,
     "rescheduling one event generates update")
 check(planner.pending(at(90060)).map(\.time) == [at(176400), at(264600)], "old date removed")
 check(planner.pending(at(300000)).isEmpty, "expired predictions drop out")
@@ -291,7 +341,12 @@ check(slotless.slots.isEmpty, "no dates generated from vague statements")
 
 var untimedPlan = ScheduleBook()
 _ = untimedPlan.update(blank, now: base, mode: .both)
-_ = untimedPlan.update(undated, now: base, mode: .both)
+let untimedNotice = untimedPlan.update(undated, now: base, mode: .both).first
+check(
+    untimedNotice?.heading == announcedTitle
+        && untimedNotice?.message
+            == (zh ? "具体时间待定，请查看公告原文。" : "Time to be announced. Check the original post."),
+    "untimed alert does not promise an exact time")
 check(untimedPlan.untimedUntil(at(1)) == at(172800), "untimed signal has a finite lifetime")
 let laterHint = try sample(120, signal: 60)
 _ = untimedPlan.update(laterHint, now: at(120), mode: .both)
@@ -305,6 +360,15 @@ let beforeDST = ISO8601DateFormatter().date(from: "2027-03-14T09:30:00Z")!
 let afterDST = beforeDST.addingTimeInterval(3600)
 let firstSlot = Slot(time: beforeDST, deadline: false)
 let secondSlot = Slot(time: afterDST, deadline: true)
+check(
+    firstSlot.label == (zh ? "预告时间" : "Scheduled for")
+        && secondSlot.label == (zh ? "预计最晚重置" : "Expected by"),
+    "localized schedule labels distinguish an exact time from a deadline")
+let estimatedTime = TimeText.format(afterDST, .compact)
+check(
+    secondSlot.text(compact: true) == (zh ? "\(estimatedTime) 前" : "By \(estimatedTime)")
+        && firstSlot.text(compact: true) == TimeText.format(beforeDST, .compact),
+    "localized deadline and exact times remain distinct")
 var spring = ScheduleBook()
 _ = spring.update(blank, now: base, mode: .both)
 var springFeed = first
@@ -323,7 +387,7 @@ let crossing = try sample(shift + 120, last: shift, signal: shift + 60, end: shi
 let crossingText = seasonal.accept(crossing, mode: .both, now: at(shift + 120))?.message ?? ""
 for date in [beforeDST, afterDST] {
     check(
-        crossingText.contains(TimeText.format(date, "M月d日 HH:mm") + " " + TimeText.zone(date)),
+        crossingText.contains(TimeText.format(date, .dateTime) + " " + TimeText.zone(date)),
         "confirmation and deadline can use different UTC offsets")
 }
 
@@ -339,11 +403,12 @@ do {
     let input = Snapshot(
         generated: base, last: at(-300), times: [.init(time: at(300), deadline: false)],
         account: [
-            .init(remaining: 20, name: "5 小时额度", reset: at(100)),
-            .init(remaining: 70, name: "周额度", reset: at(3600)),
+            .init(remaining: 20, minutes: 300, reset: at(100)),
+            .init(remaining: 70, minutes: 10080, reset: at(3600)),
         ], updated: base)
     let shown = input.forWidget(hidingQuota: false)
-    check(shown.account.count == 1 && shown.account.first?.name == "周额度", "share only the displayed window")
+    check(
+        shown.account.count == 1 && shown.account.first?.minutes == 10080, "share only the displayed window")
     try SummaryFile.write(shown, home: home)
     let attributes = try fm.attributesOfItem(atPath: url.path)
     let directory = try fm.attributesOfItem(atPath: folder.path)
