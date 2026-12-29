@@ -1,0 +1,3 @@
+#!/bin/bash
+trap '' TERM
+exec /bin/sleep 29.7

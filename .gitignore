@@ -1,0 +1,37 @@
+# Local builds, rendered previews, and archives
+.build/
+build/
+DerivedData/
+*.app
+*.appex
+*.dSYM
+*.xcarchive
+*.dmg
+*.pkg
+*.zip
+
+# Finder and Xcode user state
+.DS_Store
+xcuserdata/
+*.xcuserstate
+
+# Local account, widget state, and diagnostics
+.codex/
+.env
+.env.*
+auth.json
+widget.json
+local.codexreset.desktop*.plist
+*.log
+*.sqlite*
+
+# Signing material
+*.cer
+*.key
+*.p8
+*.p12
+*.pfx
+*.pem
+*.keychain*
+*.mobileprovision
+*.provisionprofile

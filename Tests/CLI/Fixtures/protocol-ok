@@ -1,0 +1,12 @@
+#!/bin/bash
+read -r request
+[[ "$request" = *initialize* ]] || exit 1
+echo '{"method":"foo"}'
+echo '{"id":1,"method":"task","result":null}'
+echo '{"id":1,"result":{}}'
+read -r request
+[[ "$request" = *initialized* ]] || exit 2
+read -r request
+[[ "$request" = *account/rateLimits/read* ]] || exit 3
+printf '{"id":2,'
+printf '"result":{"rateLimitsByLimitId":{"codex":{"primary":{"usedPercent":1.5,"windowDurationMins":300,"resetsAt":1234567890},"secondary":{"usedPercent":50,"windowDurationMins":10080,"resetsAt":null}}},"rateLimits":{"primary":{"usedPercent":99}}}}\n'

@@ -1,0 +1,3 @@
+#!/bin/bash
+read -r request
+echo '{"id":1,"error":{"message":"not for public display"}}'

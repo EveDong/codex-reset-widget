@@ -1,0 +1,367 @@
+// Offline regression suite. Uses an isolated temporary directory for summary writes.
+// No CLI, network, preferences or notification APIs.
+import Foundation
+
+var checks = 0
+var failures = 0
+@MainActor func check(_ condition: Bool, _ label: String, line: Int = #line) {
+    checks += 1
+    if !condition {
+        failures += 1
+        print("FAIL \(line): \(label)")
+    }
+}
+
+let base = ISO8601DateFormatter().date(from: "2027-01-01T00:00:00Z")!
+func at(_ seconds: Double) -> Date { base.addingTimeInterval(seconds) }
+func iso(_ seconds: Double) -> String { ISO8601DateFormatter().string(from: at(seconds)) }
+
+func sample(
+    _ updated: Double, last: Double = -3600, signal: Double? = nil,
+    end: Double? = nil, target: Double? = nil, now: Double? = nil
+) throws -> Forecast {
+    var root: [String: Any] = ["last_reset_at": iso(last), "updated_at": iso(updated)]
+    if let s = signal {
+        var window = [String: String]()
+        if let t = end { window["end_at"] = iso(t) }
+        if let t = target { window["target_at"] = iso(t) }
+        root["official_signal"] = ["at": iso(s), "kind": "signal", "window": window] as [String: Any]
+    }
+    return try Forecast.decode(JSONSerialization.data(withJSONObject: root), at: at(now ?? updated))
+}
+func restored(_ state: Tracking) throws -> Tracking {
+    try JSONDecoder().decode(Tracking.self, from: JSONEncoder().encode(state))
+}
+
+let blank = try sample(0)
+let first = try sample(120, signal: 60, end: 900, target: 600)
+let changed = try sample(240, signal: 60, end: 1200)
+let confirmed = try sample(360, last: 300, signal: 60, end: 1200)
+let combined = try sample(480, last: 420, signal: 450, end: 1800)
+
+// Validate timestamps independently of the machine timezone.
+check(Forecast.timestamp("2026-12-31T16:00:00.000-08:00") == base, "ISO time crosses year with UTC offset")
+check(Forecast.timestamp("2027-01-01T00:00:00.250Z") == at(0.25), "fractional seconds")
+check(Forecast.timestamp("unknown") == nil, "invalid timestamp")
+check((try? Forecast.decode(Data("{}".utf8), at: base)) == nil, "empty feed")
+check((try? Forecast.decode(Data(), at: base)) == nil, "truncated feed")
+check((try? sample(0, last: 1)) == nil, "future reset")
+check((try? sample(0, last: 1, now: 2)) == nil, "reset after feed update")
+check((try? sample(301, now: 0)) == nil, "clock skew over five minutes")
+check(first.deadline == at(900), "end takes priority over target")
+check(try sample(120, signal: 60, target: 600).deadline == at(600), "target fallback")
+check(!first.hasSignal(at: at(59)) && first.hasSignal(at: at(60)), "signal starts at release time")
+check(first.hasSignal(at: at(899)) && !first.hasSignal(at: at(900)), "deadline expires exactly on time")
+check(!confirmed.hasSignal(at: at(360)), "old signal invalid after confirmed reset")
+let undated = try sample(0, signal: 0)
+check(
+    undated.hasSignal(at: at(172799)) && !undated.hasSignal(at: at(172800)),
+    "undated signal expires after 48 hours")
+
+// The first read establishes a baseline even if it already contains an active signal.
+var onboard = Tracking()
+check(onboard.accept(first, mode: .both, now: at(120)) == nil, "first launch does not announce history")
+check(onboard.forecast == first, "first launch retains baseline")
+onboard = try restored(onboard)
+check(onboard.accept(first, mode: .both, now: at(150)) == nil, "no replay after relaunch")
+check(
+    onboard.accept(changed, mode: .both, now: at(240))?.heading.contains("有变") == true,
+    "same signal with a new deadline")
+check(onboard.accept(changed, mode: .both, now: at(270)) == nil, "changed deadline sent once")
+let advance = try sample(280, signal: 60, end: 1200)
+check(onboard.accept(advance, mode: .both, now: at(280)) == nil, "feed refresh alone produces no alert")
+let notice = onboard.accept(confirmed, mode: .both, now: at(360))
+check(
+    notice?.heading.contains("已确认") == true && notice?.heading.contains("预告") == false,
+    "confirmation supersedes earlier watch")
+check(onboard.accept(confirmed, mode: .both, now: at(361)) == nil, "confirmed reset sent once")
+check(
+    onboard.accept(first, mode: .both, now: at(400)) == nil && onboard.forecast == confirmed,
+    "stale feed cannot roll state back")
+let regressed = try sample(400, last: 299)
+check(
+    onboard.accept(regressed, mode: .both, now: at(400)) == nil && onboard.forecast == confirmed,
+    "last reset cannot decrease")
+let both = onboard.accept(combined, mode: .both, now: at(480))
+check(
+    both?.heading.contains("已确认") == true && both?.heading.contains("预告") == true,
+    "new watch and confirmation in one notice")
+onboard = try restored(onboard)
+check(
+    onboard.accept(combined, mode: .both, now: at(500)) == nil,
+    "combined notice survives restart without replay")
+
+for mode in [AlertStyle.both, .confirmed, .off] {
+    var t = Tracking()
+    check(t.accept(blank, mode: mode, now: base) == nil, "baseline \(mode)")
+    let n = t.accept(first, mode: mode, now: at(120))
+    check((n != nil) == (mode == .both), "watch delivery \(mode)")
+    check(n?.heading.contains("已确认") != true, "a watch alone never confirms a reset")
+    let c = t.accept(confirmed, mode: mode, now: at(360))
+    check((c != nil) == (mode != .off), "confirmation delivery \(mode)")
+    check(
+        t.accept(confirmed, mode: .both, now: at(361)) == nil, "turning alerts on does not replay old notices"
+    )
+}
+
+// Simulate offline errors. Retry timing uses synthetic seconds, never an actual sleep.
+var offline = Tracking()
+_ = offline.accept(blank, mode: .both, now: base)
+offline.lastAttempt = base
+check(offline.earliest(base) == at(61), "minimum query spacing")
+offline.failure(URLError(.notConnectedToInternet), at: base)
+check(offline.earliest(base) == at(65) && offline.forecast == blank, "preserve cached feed on failure")
+offline = try restored(offline)
+offline.failure(URLError(.timedOut), at: at(65))
+check(offline.earliest(at(65)) == at(195), "retry backoff survives restart")
+offline.failure(FeedError.retry(at(900)), at: at(195))
+check(offline.earliest(at(195)) == at(900), "honor server retry-after")
+let recovered = try sample(900, last: 600)
+check(
+    offline.accept(recovered, mode: .both, now: at(900))?.heading.contains("已确认") == true,
+    "catch up on confirmation after outage")
+check(offline.accept(recovered, mode: .both, now: at(901)) == nil, "recovery confirmation sent once")
+check(FeedReader.retryTime("600", now: base) == at(600), "seconds retry-after")
+check(FeedReader.retryTime("Fri, 01 Jan 2027 00:09:00 GMT", now: base) == at(540), "HTTP-date retry-after")
+check(FeedReader.retryTime("bad", now: base) == at(300), "malformed retry-after fallback")
+for _ in 1...8 { offline.failure(FeedError.invalid, at: at(901)) }
+check(offline.earliest(at(901)) == at(1801), "backoff capped at fifteen minutes")
+
+// Personal quota input. Never call UsageReader.read() or launch the CLI.
+let sampleUsage: [String: Any] = [
+    "rateLimits": ["primary": ["usedPercent": 100]],
+    "rateLimitsByLimitId": [
+        "codex": [
+            "primary": [
+                "windowDurationMins": 10080, "usedPercent": 2, "resetsAt": Int(base.timeIntervalSince1970),
+            ],
+            "secondary": [
+                "windowDurationMins": 300, "usedPercent": 99.5,
+                "resetsAt": Int(at(-120).timeIntervalSince1970),
+            ],
+        ]
+    ],
+]
+let windows = try UsageReader.windows(from: sampleUsage)
+check(windows.count == 2 && windows.first?.remaining == 98, "codex bucket preferred over legacy")
+check(windows.last?.resetsAt == at(-120) && windows.last?.remaining == 1, "Unix seconds and fractional usage")
+let unknown = try UsageReader.windows(from: ["rateLimits": ["primary": ["usedPercent": 0]]])
+check(
+    unknown.first?.remaining == 100 && unknown.first?.resetsAt == nil,
+    "legacy zero is known, timestamp may be missing")
+check((try? UsageReader.windows(from: [:])) == nil, "absent usage never becomes zero")
+check(
+    (try? UsageReader.windows(from: ["rateLimits": ["primary": ["usedPercent": NSNull()]]])) == nil,
+    "null usage never becomes zero")
+check(
+    UsageWindow(usedPercent: 110, windowDurationMins: nil, resetsAt: nil).remaining == 0, "clamp high usage")
+check(
+    UsageWindow(usedPercent: -1, windowDurationMins: nil, resetsAt: nil).remaining == 100,
+    "clamp negative usage")
+let reading = Reading(windows: unknown + windows, fetchedAt: at(-400))
+check(reading.ordered().map(\.resetsAt) == [at(-120), base, nil], "order by earliest reset, unknown last")
+check(Reminder.events(nil, .both).isEmpty, "no reading")
+check(Reminder.events(Reading(windows: [], fetchedAt: base), .both).isEmpty, "no windows")
+check(Reminder.events(reading, .off).isEmpty, "personal alerts off")
+check(Reminder.events(reading, .reset).count == 2, "ignore missing reset")
+check(Reminder.events(reading, .before).map(\.due) == [at(-1920), at(-1800)], "lead time crosses year")
+let events = Reminder.events(reading, .both)
+check(events.map(\.due) == [at(-1920), at(-1800), at(-120), base], "both reminders sorted by due date")
+check(Reminder.ready(events, now: at(-1921), past: []).isEmpty, "no early notification")
+let early = Reminder.ready(events, now: at(-1920), past: [])
+check(early.count == 1 && early.first?.lead == 1800, "advance notice becomes due")
+let due = Reminder.ready(events, now: at(-120), past: Set(early.map(\.id)))
+check(due.map(\.lead) == [1800, 0], "no replay of old advance notice")
+let woke = Reminder.ready(events, now: at(600), past: [])
+check(woke.map(\.lead) == [0, 0], "wake after both resets suppresses expired advances")
+check(Reminder.ready(events, now: at(600), past: Set(woke.map(\.id))).isEmpty, "wake deduplication")
+check(
+    Reminder.ready(events, now: at(17880), past: []).map(\.reset) == [base],
+    "short window reminder expires after five hours")
+check(
+    Reminder.ready(events, now: at(86400), past: []).isEmpty, "sleep over one day suppresses stale reminders")
+let sameTime = Reading(
+    windows: [windows[0], UsageWindow(usedPercent: 5, windowDurationMins: 300, resetsAt: base)],
+    fetchedAt: base)
+let groups = Reminder.events(sameTime, .both)
+check(
+    groups.count == 2 && groups.allSatisfy { $0.windows.count == 2 },
+    "shared reset grouped into one reminder per lead")
+check(Set(groups.map(\.id)).count == 2, "advance and actual reset have distinct identifiers")
+let sixHours = at(6 * 3600)
+let delayedGroup = Reminder.ready(groups, now: sixHours, past: [])
+check(
+    delayedGroup.count == 1 && delayedGroup.first?.windows == [windows[0]],
+    "weekly catch-up outlives a simultaneous five-hour window")
+check(
+    Reminder.ready(groups, now: sixHours, past: [groups[1].id]).isEmpty,
+    "filtered catch-up keeps original deduplication ID")
+check(Reminder.ready(groups, now: at(86400), past: []).isEmpty, "mixed catch-up expires at 24 hours")
+let advanceNotice = groups[0].notice
+let resetNotice = groups[1].notice
+check(advanceNotice.forDelivery(at: at(-1)) == advanceNotice, "held advance valid before reset")
+check(advanceNotice.forDelivery(at: base) == nil, "held advance expires at reset")
+check(resetNotice.forDelivery(at: at(17999)) == resetNotice, "held group retains both active windows")
+let trimmed = resetNotice.forDelivery(at: at(18000))
+check(
+    trimmed?.reminder?.windows == [windows[0]] && trimmed?.reminder?.id == groups[1].id,
+    "held group expires short window only")
+check(resetNotice.forDelivery(at: at(86400)) == nil, "held personal notification expires after one day")
+check(resetNotice.message.contains(TimeText.zone(base)), "personal notice uses the offset at reset")
+check(notice?.forDelivery(at: at(86400)) == notice, "public notice kept through sleep")
+check(
+    TimeText.compact(-1) == "0秒" && TimeText.compact(0.5) == "1秒", "countdown clamps negative and rounds up")
+check(TimeText.compact(86400) == "1天00时00分", "day boundary")
+
+// Multi-reset plans, single-post announcements, and the public event archive.
+let pub = at(-60)
+let message = Announcement.read(
+    ["tweet_id": "12345678900", "summary": "We will reset on Jan 1 at 4pm PST and Jan 2 at 3pm PST"], at: pub)
+check(message.slots.count == 2, "single message with two distinct times")
+check(message.slots.map(\.time) == [at(86400), at(169200)], "cross-year UTC conversion")
+let firstPost = Announcement(
+    posted: base, id: "23456789123",
+    slots: [
+        Slot(time: at(3600), deadline: true), Slot(time: at(90000), deadline: true),
+        Slot(time: at(176400), deadline: true),
+    ])
+let nextPost = Announcement(
+    posted: at(1), id: "34567891234",
+    slots: [Slot(time: at(90000), deadline: true), Slot(time: at(262800), deadline: true)])
+var planner = ScheduleBook()
+check(planner.update(blank, now: base, mode: .both).isEmpty, "onboard plan is silent")
+var multiFeed = try sample(3, signal: 0, end: 3600)
+multiFeed.announcements = [firstPost, nextPost]
+let added = planner.update(multiFeed, now: at(3), mode: .both)
+check(
+    added.count == 1 && added.first?.heading.contains("4 场") == true, "one grouped notice for all new slots")
+check(
+    planner.pending(at(3)).map(\.time) == [at(3600), at(90000), at(176400), at(262800)],
+    "chronological union and dedup")
+planner = try JSONDecoder().decode(ScheduleBook.self, from: JSONEncoder().encode(planner))
+check(
+    planner.update(multiFeed, now: at(5), mode: .both).isEmpty,
+    "restart and same preannouncement do not duplicate")
+var firstConfirm = try sample(3430, last: 3400)
+firstConfirm.announcements = []
+check(
+    planner.update(firstConfirm, now: at(3430), mode: .both).isEmpty,
+    "confirmation does not issue another preview")
+check(
+    planner.pending(at(3430)).map(\.time) == [at(90000), at(176400), at(262800)],
+    "earlier confirmation preserves subsequent resets")
+var secondConfirm = try sample(90030, last: 90000)
+secondConfirm.announcements = [firstPost]
+_ = planner.update(secondConfirm, now: at(90030), mode: .both)
+check(
+    planner.pending(at(90030)).map(\.time) == [at(176400), at(262800)], "second confirmation leaves two dates"
+)
+var newTime = try sample(90060, last: 90000)
+var edit = nextPost
+edit.slots[1].time = at(264600)
+newTime.announcements = [edit]
+check(
+    planner.update(newTime, now: at(90060), mode: .both).first?.heading.contains("有变") == true,
+    "rescheduling one event generates update")
+check(planner.pending(at(90060)).map(\.time) == [at(176400), at(264600)], "old date removed")
+check(planner.pending(at(300000)).isEmpty, "expired predictions drop out")
+let publicRows: [[String: Any]] = [
+    ["group": "reset", "id": "10000000000", "announced_at": iso(-200), "announcement_state": "announced"],
+    [
+        "group": "reset", "id": "10000000001", "announced_at": iso(-20), "announcement_state": "hinted",
+        "official_window": ["end_at": iso(1000)],
+    ],
+    [
+        "group": "reset", "id": "10000000002", "announced_at": iso(-18), "announcement_state": "hinted",
+        "official_window": ["end_at": iso(2000)],
+    ],
+    ["group": "reset", "id": "10000000003", "announced_at": iso(-10), "announcement_state": "none"],
+    ["group": "credits", "id": "10000000004", "announced_at": iso(-4), "announcement_state": "announced"],
+]
+let data = try JSONSerialization.data(withJSONObject: ["events": publicRows, "updated_at": iso(0)])
+let fromAPI = try Forecast.timeline(data, at: base)
+check(fromAPI.last == at(-200), "timeline counts only global confirmation")
+var fromTimeline = ScheduleBook()
+_ = fromTimeline.update(fromAPI, now: base, mode: .both)
+check(
+    fromTimeline.pending(base).map(\.time) == [at(1000), at(2000)], "two future posts discovered in one check"
+)
+let slotless = Announcement.read(["summary": "Daily for a few days"], at: base)
+check(slotless.slots.isEmpty, "no dates generated from vague statements")
+
+var untimedPlan = ScheduleBook()
+_ = untimedPlan.update(blank, now: base, mode: .both)
+_ = untimedPlan.update(undated, now: base, mode: .both)
+check(untimedPlan.untimedUntil(at(1)) == at(172800), "untimed signal has a finite lifetime")
+let laterHint = try sample(120, signal: 60)
+_ = untimedPlan.update(laterHint, now: at(120), mode: .both)
+check(untimedPlan.untimedUntil(at(172800)) == at(172860), "latest untimed signal determines expiry")
+check(!untimedPlan.hasUntimed(at(172860)), "untimed signal expires at the boundary")
+_ = untimedPlan.update(confirmed, now: at(360), mode: .both)
+check(untimedPlan.untimedUntil(at(360)) == nil, "confirmation supersedes untimed previews")
+
+// Local wall clocks can have different offsets within one announcement.
+let beforeDST = ISO8601DateFormatter().date(from: "2027-03-14T09:30:00Z")!
+let afterDST = beforeDST.addingTimeInterval(3600)
+let firstSlot = Slot(time: beforeDST, deadline: false)
+let secondSlot = Slot(time: afterDST, deadline: true)
+var spring = ScheduleBook()
+_ = spring.update(blank, now: base, mode: .both)
+var springFeed = first
+springFeed.announcements = [Announcement(posted: at(60), id: nil, slots: [firstSlot, secondSlot])]
+let springText = spring.update(springFeed, now: at(120), mode: .both).first?.message ?? ""
+check(
+    springText.contains(firstSlot.text(compact: true) + " " + TimeText.zone(beforeDST)),
+    "first preview uses its own UTC offset")
+check(
+    springText.contains(secondSlot.text(compact: true) + " " + TimeText.zone(afterDST)),
+    "second preview uses its own UTC offset")
+var seasonal = Tracking()
+_ = seasonal.accept(blank, mode: .both, now: base)
+let shift = beforeDST.timeIntervalSince(base)
+let crossing = try sample(shift + 120, last: shift, signal: shift + 60, end: shift + 3600)
+let crossingText = seasonal.accept(crossing, mode: .both, now: at(shift + 120))?.message ?? ""
+for date in [beforeDST, afterDST] {
+    check(
+        crossingText.contains(TimeText.format(date, "M月d日 HH:mm") + " " + TimeText.zone(date)),
+        "confirmation and deadline can use different UTC offsets")
+}
+
+// Keep private account data out of the file when the user hides their quota.
+do {
+    let fm = FileManager.default
+    let home = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try fm.createDirectory(
+        at: home, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+    defer { try? fm.removeItem(at: home) }
+    let folder = home.appendingPathComponent(Snapshot.directory)
+    let url = folder.appendingPathComponent(Snapshot.filename)
+    let input = Snapshot(
+        generated: base, last: at(-300), times: [.init(time: at(300), deadline: false)],
+        account: [
+            .init(remaining: 20, name: "5 小时额度", reset: at(100)),
+            .init(remaining: 70, name: "周额度", reset: at(3600)),
+        ], updated: base)
+    let shown = input.forWidget(hidingQuota: false)
+    check(shown.account.count == 1 && shown.account.first?.name == "周额度", "share only the displayed window")
+    try SummaryFile.write(shown, home: home)
+    let attributes = try fm.attributesOfItem(atPath: url.path)
+    let directory = try fm.attributesOfItem(atPath: folder.path)
+    check(attributes[.posixPermissions] as? Int == 0o600, "owner-only summary")
+    check(directory[.posixPermissions] as? Int == 0o700, "private directory")
+    let hidden = input.forWidget(hidingQuota: true)
+    try SummaryFile.write(hidden, home: home)
+    let data = try Data(contentsOf: url)
+    let decoded = Snapshot.decode(data, now: base)
+    check(decoded == hidden && decoded?.account == [], "hidden quota removed on disk")
+    check(decoded?.times == input.times, "privacy toggle retains forecasts")
+    check(
+        !String(decoding: data, as: UTF8.self).contains("remaining"), "no private quota keys in hidden mode")
+    var invalid = hidden
+    invalid.account = input.account
+    check(Snapshot.decode(try invalid.encode(), now: base) == nil, "reject contradictory privacy flag")
+    check(Snapshot.decode(Data(count: Snapshot.maxSize + 1), now: base) == nil, "reject oversized summary")
+}
+
+print("\(checks - failures)/\(checks) offline regression checks passed")
+if failures > 0 { exit(1) }
