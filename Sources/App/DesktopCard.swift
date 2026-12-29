@@ -66,7 +66,7 @@ struct Presentation {
         let nextY = lastY + 29
         let left: CGFloat = 20
         if let f = feed {
-            // Keep the date and clock aligned even when labels or weekdays have different widths.
+            // Keep dates and clocks aligned as the relative times change.
             let labelX: CGFloat = 43
             let dayX: CGFloat = 140
             let clockX: CGFloat = language.isChinese ? 211 : 202
@@ -79,7 +79,9 @@ struct Presentation {
                     rounded: true, maxWidth: clockX - dayX - 6)
                 Ink.text(TimeText.clock(date), clockX, y, 15, .semibold, tint, rounded: true, maxWidth: 46)
                 let detail =
-                    upcoming ? TimeText.format(date, .shortWeekday) : age(of: date, language: language)
+                    upcoming
+                    ? TimeText.forecastCountdown(date.timeIntervalSince(now))
+                    : age(of: date, language: language)
                 Ink.text(
                     detail, right - 27, y, 11, .medium, upcoming ? Ink.orange : Ink.muted,
                     center: true, maxWidth: 54)

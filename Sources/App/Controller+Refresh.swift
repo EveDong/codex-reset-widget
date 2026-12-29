@@ -39,16 +39,17 @@ extension Controller {
 
         // Use a single one-shot timer for countdown boundaries, alerts and network polls.
         let updates = Reminder.events(reading, personal).map(\.due).filter { $0 > now }
-        let resets = reading?.windows.compactMap(\.resetsAt).filter { $0 > now } ?? []
+        let resets = reading?.windows.compactMap(\.resetsAt) ?? []
+        let forecasts = card.model.slots.prefix(3).map(\.time)
         var target = now.addingTimeInterval(60)
-        for date in resets {
+        for date in resets + forecasts where date > now {
             let distance = date.timeIntervalSince(now)
             let step: Double = distance <= 60 ? 1 : 60
             target = min(
                 target, now.addingTimeInterval(max(0.15, distance - (ceil(distance / step) - 1) * step)))
         }
         for item in updates { target = min(target, item) }
-        if let boundary = book.pending(now).first?.time { target = min(target, boundary) }
+        if let boundary = forecasts.first { target = min(target, boundary) }
         if !fetchingPublic { target = min(target, max(nextFetch, tracking.earliest(now))) }
         if !fetchingAccount { target = min(target, nextAccount) }
         timer?.invalidate()

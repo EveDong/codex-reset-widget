@@ -261,6 +261,17 @@ check(
     TimeText.compact(-1) == (zh ? "0秒" : "0s") && TimeText.compact(0.5) == (zh ? "1秒" : "1s"),
     "countdown clamps negative and rounds up")
 check(TimeText.compact(86400) == (zh ? "1天00时00分" : "1d 00h 00m"), "day boundary")
+for (seconds, english, chinese) in [
+    (-1.0, "0s", "0秒"), (0.5, "1s", "1秒"), (59, "59s", "59秒"),
+    (60, "1m", "1分"), (60.1, "2m", "2分"), (3600, "1h", "1时"),
+    (12300, "3h 25m", "3时25分"), (86340, "23h 59m", "23时59分"),
+    (86400, "1d", "1天"), (87119, "1d 12m", "1天12分"),
+    (183900, "2d 3h", "2天3时"),
+] {
+    check(
+        TimeText.forecastCountdown(seconds) == (zh ? chinese : english),
+        "forecast countdown at \(seconds) seconds")
+}
 
 // Multi-reset plans, single-post announcements, and the public event archive.
 let pub = at(-60)

@@ -39,6 +39,21 @@ extension TimeText {
     static func compact(_ interval: TimeInterval) -> String {
         countdown(interval).map { $0.0 + $0.1 }.joined(separator: WatchLanguage.current.text(" ", ""))
     }
+
+    /// The desktop schedule has room for two nonzero units beside the local time.
+    static func forecastCountdown(_ interval: TimeInterval) -> String {
+        let language = WatchLanguage.current
+        let seconds = max(0, Int(ceil(interval)))
+        if seconds < 60 { return String(seconds) + language.text("s", "秒") }
+        let minutes = (seconds + 59) / 60
+        let parts = [
+            (minutes / 1440, language.text("d", "天")),
+            (minutes / 60 % 24, language.text("h", "时")),
+            (minutes % 60, language.text("m", "分")),
+        ]
+        return parts.filter { $0.0 > 0 }.prefix(2).map { String($0.0) + $0.1 }
+            .joined(separator: language.text(" ", ""))
+    }
 }
 
 enum ReminderMode: String, CaseIterable {
