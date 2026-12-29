@@ -1,9 +1,10 @@
 import Foundation
 
-func test(_ name: String) throws -> [UsageWindow] {
+// Normal fixtures need time to start on a busy builder. Keep the hang test strict.
+func test(_ name: String, timeout: TimeInterval = 5) throws -> [UsageWindow] {
     try UsageReader.query(
         executable: URL(fileURLWithPath: "Tests/CLI/Fixtures/protocol-" + name).standardizedFileURL,
-        timeout: 0.5)
+        timeout: timeout)
 }
 func expect(_ expected: UsageReader.Failure, _ operation: () throws -> [UsageWindow]) {
     do {
@@ -25,9 +26,9 @@ precondition(old == [UsageWindow(usedPercent: 0, windowDurationMins: nil, resets
 expect(.noWindows) { try UsageReader.windows(from: ["rateLimits": ["primary": ["usedPercent": NSNull()]]]) }
 expect(.unavailable) { try test("error") }
 expect(.connection) {
-    try UsageReader.query(executable: URL(fileURLWithPath: "/usr/bin/false"), timeout: 0.5)
+    try UsageReader.query(executable: URL(fileURLWithPath: "/usr/bin/false"), timeout: 5)
 }
 let begin = Date()
-expect(.timeout) { try test("hang") }
+expect(.timeout) { try test("hang", timeout: 0.5) }
 precondition(Date().timeIntervalSince(begin) < 4)
 print("OK")
