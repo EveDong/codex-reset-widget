@@ -55,50 +55,58 @@ struct Presentation {
         Ink.text(state, 241, 27, 11, .medium, color, maxWidth: 48)
         let left: CGFloat = 20
         if let f = feed {
-            let ago = age(of: f.last, language: language)
+            // Keep the date and clock aligned even when labels or weekdays have different widths.
+            let labelX: CGFloat = 43
+            let dayX: CGFloat = 140
+            let clockX: CGFloat = language.isChinese ? 211 : 202
+            let right = Self.width - left
+            func resetRow(_ label: String, _ date: Date, _ y: CGFloat, upcoming: Bool) {
+                let tint = upcoming ? Ink.orange : Ink.white
+                Ink.text(label, labelX, y, 13, .semibold, Ink.muted, maxWidth: dayX - labelX - 8)
+                Ink.text(
+                    TimeText.format(date, .day), dayX, y, 15, .semibold, tint,
+                    rounded: true, maxWidth: clockX - dayX - 6)
+                Ink.text(TimeText.clock(date), clockX, y, 15, .semibold, tint, rounded: true, maxWidth: 46)
+                let detail =
+                    upcoming ? TimeText.format(date, .shortWeekday) : age(of: date, language: language)
+                Ink.text(
+                    detail, right - 27, y, 11, .medium, upcoming ? Ink.orange : Ink.muted,
+                    center: true, maxWidth: 54)
+            }
             Ink.symbol("checkmark.circle", NSRect(x: left, y: 55, width: 16, height: 16), Ink.mint)
-            Ink.text(language.text("Last reset", "上次全站重置"), 43, 63, 13, .semibold, Ink.muted, maxWidth: 83)
-            Ink.text(
-                TimeText.format(f.last, .dateTime), 133, 63, 15, .semibold, Ink.white,
-                rounded: true, maxWidth: 121)
-            Ink.text(ago, 287, 63, 11, .medium, Ink.muted, center: true, maxWidth: 52)
+            resetRow(language.text("Last reset", "上次全站重置"), f.last, 63, upcoming: false)
             if !slots.isEmpty {
+                if slots.count > 1 {
+                    let badge = NSRect(x: 156, y: 18, width: 60, height: 18)
+                    Ink.orange.withAlphaComponent(0.14).setFill()
+                    NSBezierPath(roundedRect: badge, xRadius: 9, yRadius: 9).fill()
+                    Ink.text(
+                        language.text("\(slots.count) resets", "\(slots.count) 场预告"),
+                        badge.midX, badge.midY, 11, .semibold, Ink.orange,
+                        center: true, maxWidth: badge.width - 8)
+                }
                 for (i, next) in slots.prefix(3).enumerated() {
                     let h: CGFloat = 92 + CGFloat(i) * 29
                     Ink.symbol("clock", NSRect(x: left, y: h - 8, width: 16, height: 16), Ink.orange)
-                    let countShown = i == 0 && slots.count > 1
-                    let labelWidth = Ink.text(
-                        next.label, 43, h, 13, .semibold, Ink.muted, maxWidth: countShown ? 84 : 94)
-                    if countShown {
-                        Ink.orange.withAlphaComponent(0.14).setFill()
-                        NSBezierPath(
-                            roundedRect: NSRect(x: 49 + labelWidth, y: h - 9, width: 35, height: 18),
-                            xRadius: 9, yRadius: 9
-                        ).fill()
-                        Ink.text(
-                            language.text("\(slots.count)", "\(slots.count) 场"), 66.5 + labelWidth, h, 11,
-                            .semibold, Ink.orange, center: true, maxWidth: 32)
-                    }
-                    Ink.text(
-                        TimeText.format(next.time, .compactWeekday), slots.count > 1 ? 174 : 143, h,
-                        15, .semibold, Ink.orange, rounded: true, maxWidth: slots.count > 1 ? 144 : 175)
+                    resetRow(next.label, next.time, h, upcoming: true)
                 }
                 if slots.count > 3 {
                     Ink.text(
                         language.text(
                             "\(slots.count-3) more. Click the bell for all times.",
                             "另有 \(slots.count-3) 场，点铃铛查看全部预告"),
-                        43, 174, 11, .medium, Ink.muted, maxWidth: 275)
+                        labelX, 174, 11, .medium, Ink.muted, maxWidth: right - labelX)
                 }
             } else {
                 Ink.symbol("clock", NSRect(x: left, y: 84, width: 16, height: 16), Ink.orange)
                 Ink.text(
-                    language.text("Next reset", "下次全站重置"), 43, 92, 13, .semibold, Ink.muted, maxWidth: 83)
+                    language.text("Next reset", "下次全站重置"), labelX, 92, 13, .semibold, Ink.muted,
+                    maxWidth: dayX - labelX - 8)
                 Ink.text(
                     untimedUntil != nil
                         ? language.text("Time to be announced", "已有预告，时间待定")
                         : language.text("No announcements", "暂无新预告"),
-                    133, 92, 13, .medium, Ink.muted, maxWidth: 185)
+                    dayX, 92, 13, .medium, Ink.muted, maxWidth: right - dayX)
             }
         } else {
             Ink.text(language.text("Site-wide resets", "全站重置"), left, 64, 15, .semibold, Ink.white)
