@@ -1,25 +1,38 @@
-# 安全与隐私
+# Security and privacy
 
-## 数据如何流动
+**English** · [简体中文](SECURITY.zh-CN.md)
 
-| 路径 | 范围 |
+## Where your data goes
+
+| Connection | What it shares |
 | --- | --- |
-| 主程序 → 社区站点 | 仅向 `https://codex-reset.com/api/forecast` 和 `/api/timeline` 发起公开 GET 请求。小组件只回退查询前者。请求不附加账号、个人额度、聊天内容或令牌。服务端仍可看到 IP 地址及请求头。 |
-| 主程序 → 官方 CLI | 用标准输入输出完成初始化并调用 `account/rateLimits/read`。由官方客户端管理登录及与其服务的通信。主程序不直接读取登录文件或聊天记录。 |
-| 主程序 → 小组件 | 通过 `~/Library/Application Support/ResetWatch/widget.json` 原子替换显示摘要。目录权限为 0700，文件权限为 0600。摘要包含公开时间、更新时间及最多一个额度窗口的名称、剩余百分比和重置时间。隐藏额度后新摘要不包含个人窗口。 |
-| 用户 → 浏览器 | 主动点击来源时可打开社区站点或由数字 ID 构造的 x.com 公告地址。浏览器使用自己的隐私设置。复制预告只写入公开时间和来源。 |
+| Menu bar app → community site | The app sends public GET requests to `https://codex-reset.com/api/forecast` and `https://codex-reset.com/api/timeline`. The widget uses only the forecast endpoint as a fallback. Neither sends account details, personal quota data, chats, or tokens to the site. The site can see your IP address and request headers. |
+| Menu bar app → official Codex CLI | The app uses standard input and output to initialize the CLI and call `account/rateLimits/read`. The official client handles sign-in and communication with its service. Reset Watch does not read login files or chat history directly. |
+| Menu bar app → widget | The app atomically replaces `~/Library/Application Support/ResetWatch/widget.json`. Permissions are `0700` for the directory and `0600` for the file. The summary includes public reset times, update timestamps, and the name, percentage remaining, and reset time for at most one quota window. Hiding your quota in the widget omits that window from future summaries. |
+| You → browser or clipboard | Opening a source takes you to the community site or an announcement on `x.com` whose URL the app builds from a numeric post ID. Your browser’s privacy settings apply. Copying the schedule puts only public reset details and their source on the clipboard. |
 
-- 公开请求使用临时会话、系统 TLS 信任策略和固定目标，停用 Cookie、凭据存储与 URL 缓存，拒绝重定向。响应按声明长度和实际读取字节双重限制为 1 MiB。
-- 仅从 `/Applications` 下指定的官方应用包查找 CLI，不搜索 PATH，不跟随符号链接。启动前检查 Apple 签名链要求、团队标识和程序标识。macOS 14.4 起额外绑定已验签的代码目录哈希。身份不符时停止查询，旧数据可能继续显示。
-- 菜单栏主程序需要启动本地 CLI，未开启 App Sandbox。WidgetKit 扩展启用沙盒，仅为联网及只读访问上述单个文件声明额外权限。它不能借此读取主程序整套偏好设置。小组件库预览使用模拟数据。
-- 主程序的本机偏好设置保存同步结果、提醒去重标记、设置及最近八条提醒。扩展还会缓存最近的公开时间。摘要及偏好设置没有单独加密，当前用户权限下的其他程序可能读取这些数据。macOS 还可能缓存桌面快照和系统通知。隐藏小组件额度不会清除历史提醒，也不影响单独开启的独立卡片。
-- 应用不需要管理员、辅助功能、屏幕录制或完全磁盘访问权限。登录项和系统通知按需开启。不要为了运行应用停用系统安全检查。
+## Network and CLI checks
 
-## 开发与发布
+Public requests use an ephemeral session, fixed endpoints, and the system’s TLS trust policy. The app and widget reject redirects and disable cookies, credential storage, and URL caching. Both check the declared response length and count the bytes received to enforce a 1 MiB limit.
 
-1. 先读构建脚本和测试夹具，使用 `./Scripts/test.sh` 离线测试，再运行 `./Scripts/build.sh`。脚本不下载工具或依赖。
-2. 使用 `codesign --verify --deep --strict ".build/Reset Watch.app"` 验证本机构建完整性。本地临时签名不证明发布者身份。本项目未附带开发者证书、分发签名或 Apple 公证。
-3. 提交前检查 `git diff --cached --check`、`git diff --cached` 及 `git ls-files`。仅使用模拟数据生成配图。不要提交真实摘要、账号文件、日志、个人截图、密钥、证书或应用包。
-4. 准备公开分发时，重新评估沙盒临时例外、正式签名、应用组共享与公证。发布前确认源代码、图标的使用授权和许可证。
+Reset Watch looks for the CLI only at specific locations inside the official ChatGPT and Codex apps in `/Applications`. It neither searches `PATH` nor follows symbolic links. Before launch, it checks the Apple signing chain, team ID, and signing identifier. On macOS 14.4 and later, it also requires the launched executable to match the verified CodeDirectory hash. If no CLI passes these checks, the quota query stops. Older readings may remain visible.
 
-发现安全问题时，请通过维护者提供的私密渠道反馈。可附版本、脱敏复现步骤和影响范围。请勿在公开 Issue 中发布凭据、真实额度、主目录路径或完整诊断日志。
+## Local storage and permissions
+
+- The menu bar app launches the local CLI and runs outside the App Sandbox. The WidgetKit extension runs in the sandbox. Its additional entitlements allow outbound network requests and read-only access to the single summary file above. That file exception does not grant access to the app’s preferences. Gallery previews use sample data.
+- The app stores sync results, reminder deduplication records, settings, and the eight most recent reminders in local preferences. The extension caches the latest public timestamps. Reset Watch does not separately encrypt the summary or preferences. Other apps running as your user may be able to read them.
+- macOS may cache desktop snapshots and notifications. Hiding your quota in the widget leaves earlier reminders and the optional standalone desktop card unchanged.
+- Reset Watch requires no administrator privileges, Accessibility, Screen Recording, or Full Disk Access. Launch at login and system notifications are optional. Keep macOS security checks enabled.
+
+## Development and distribution
+
+1. Review the build scripts and test fixtures. Run `./Scripts/test.sh` offline, then run `./Scripts/build.sh`. Neither script downloads tools or dependencies.
+2. Check the local build with `codesign --verify --deep --strict ".build/Reset Watch.app"`. The ad hoc signature does not establish the publisher’s identity. The project ships without a developer certificate, distribution signature, or Apple notarization.
+3. Before committing, review `git diff --cached --check`, `git diff --cached`, and `git ls-files`. Use sample data for screenshots. Keep real summaries, account files, logs, personal screenshots, keys, certificates, and app bundles out of Git.
+4. Before public distribution, review the temporary sandbox exception, distribution signing, App Group sharing, and notarization. Check the licenses and permissions for both the source code and the icons.
+
+## Reporting a security issue
+
+Use a private channel provided by the maintainer. Include the affected version, sanitized steps to reproduce the issue, and its impact if available. Keep credentials, actual quota readings, home directory paths, and complete diagnostic logs out of public issues.
+
+[Back to the README](README.md)

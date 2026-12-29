@@ -1,17 +1,23 @@
 # Reset Watch
 
-在 Mac 桌面查看 Codex 全站重置预告和个人额度。菜单栏应用负责同步和提醒，原生 WidgetKit 小组件显示最近的时间。本项目独立开发，与 OpenAI 无隶属关系。OpenAI 标识仅用于识别服务来源。公开数据来自社区站点 [Codex Reset](https://codex-reset.com/)。
+**English** · [简体中文](README.zh-CN.md)
+
+Track Codex resets and your remaining quota on the Mac desktop. A native WidgetKit widget shows the next reset in your local time. The menu bar app keeps the schedule up to date and sends alerts when a reset is announced, rescheduled, or confirmed.
 
 <p>
-  <img src="Docs/medium.png" width="344" alt="深色中号组件，突出最近一次预告和周额度剩余百分比" />
-  <img src="Docs/large.png" width="344" alt="深色大号组件，按时间列出三场预告和每周额度重置时间" />
+  <img src="Docs/medium.png" width="344" alt="Medium widget showing the next announced reset and the percentage of weekly quota remaining" />
+  <img src="Docs/large.png" width="344" alt="Large widget listing three upcoming resets and the weekly quota reset time" />
 </p>
 
-图片由 SwiftUI 使用模拟数据渲染。时间跟随 Mac 当前时区，通知按事件发生时的 UTC 偏移显示。中号突出最近一次预告，大号按时间列出最近三场。进度条表示剩余额度，剩余 15% 及以下时使用警示色。桌面单色模式仍可通过数字和进度条读取余量。
+The medium widget highlights the next reset. The large widget lists up to three. Both show the total when several resets are scheduled. The previews use sample data. The app and widget currently display labels in Simplified Chinese.
 
-## 开始使用
+Reset Watch is an independent project with no affiliation with OpenAI. The OpenAI logo identifies the service. Public announcements come from [Codex Reset](https://codex-reset.com/), a community site.
 
-面向 Apple 芯片 Mac，最低系统版本设为 macOS 14。构建需要 Swift 6 工具链和包含 LightweightCodeRequirements 的 macOS SDK。没有第三方依赖。先检查脚本，再在项目根目录运行以下命令。
+## Build and run
+
+Use an Apple silicon Mac running macOS 14 or later, a Swift 6 toolchain, and a macOS SDK that includes `LightweightCodeRequirements`. The project has no third-party dependencies.
+
+Review the scripts, then run these commands from the repository root.
 
 ```sh
 ./Scripts/test.sh
@@ -19,38 +25,47 @@
 open ".build/Reset Watch.app"
 ```
 
-构建脚本只生成本地签名的应用。长期使用时，先退出测试副本，将应用移至「应用程序」后再打开，避免同时保留多个已注册的副本。
+The build uses an ad hoc signature. For daily use, quit the test copy, move the app to `/Applications`, and open it there so macOS registers a single copy.
 
-1. 在桌面空白处右键，点「编辑小组件」，搜索 Reset Watch 或 Codex Reset，选择中号或大号。
-2. 点击菜单栏的圆形箭头，可查看「全部预告」、复制带时区的完整时间表，或调整全站和个人提醒。
-3. 选择「测试通知」检查横幅。系统通知和登录时启动均可单独开启。提醒需要菜单栏应用保持运行。
+## Set up the widget and alerts
 
-如需个人额度，请安装官方 ChatGPT 或 Codex 到「应用程序」并登录 Codex。找不到可信的内置 CLI 时仍可使用公开预告。要隐藏桌面上的百分比和个人重置时间，取消勾选「在小组件显示个人额度」。该开关保留菜单栏查询和个人提醒。系统刷新可能延后，共享屏幕前请检查桌面。
+1. Right-click the desktop and choose **Edit Widgets**. Search for **Reset Watch** or **Codex Reset** and add the medium or large widget.
+2. Click the circular arrow in the menu bar. Open **全部预告** (all announcements) to see or copy the full schedule with UTC offsets. Use **全站提醒** and **个人提醒** to set site-wide and personal alerts separately.
+3. Choose **测试通知** (test notification) to check the banner. You can enable macOS notifications and launch at login independently. Keep the menu bar app running to receive alerts.
 
-## 如何读时间
+**Personal quota is optional.** Install the official ChatGPT or Codex app in `/Applications` and sign in to Codex to see your quota. Public announcements still work if Reset Watch cannot verify a bundled Codex CLI.
 
-| 显示内容 | 含义 |
+To hide the percentage and personal reset time on the widget, uncheck **在小组件显示个人额度**. The menu bar and personal alerts stay active. Check the desktop before sharing your screen because macOS may delay the refresh.
+
+## Read the widget
+
+| Label | Meaning |
 | --- | --- |
-| 预计最晚重置 | 公告给出的时间上限，实际重置可能提前或延后。到点会移除这场预告。 |
-| 预告时间 | 公告列出的具体时间。多场预告显示总数，大号展示最近三场。 |
-| 上次全站重置 | 社区数据源记录的最近一次全站重置。个人额度以 Codex 实际返回为准。 |
-| 周额度剩余 | 优先展示周额度。只使用账号实际返回的窗口，不预设 5 小时限额。 |
-| 时间待定 | 已收到预告，但还没有可用的具体时刻。最长显示 48 小时，确认重置后清除。 |
-| 缓存 | 数据过旧或小组件刷新失败。打开菜单栏查看同步状态。 |
+| 预计最晚重置 | **Expected by.** The announcement gives an estimated deadline. The actual reset may be earlier or later. The widget removes this entry at the displayed time. |
+| 预告时间 | **Scheduled time.** The announcement specifies a time for this reset. |
+| 上次全站重置 | **Last site-wide reset.** The community feed reported this event. Check the personal quota returned by Codex for your own account. |
+| 周额度剩余 | **Weekly quota remaining.** The widget prefers the weekly window and shows only limits reported for your account. It never assumes a five-hour limit. |
+| 时间待定 | **Time to be announced.** An announcement has no usable time yet. It stays visible for up to 48 hours and clears when a reset is confirmed. |
+| 缓存 | **Cached.** The data is old or a refresh failed. Check the menu bar for sync status. |
 
-- 首次同步记录当前状态。之后新增预告、预告改期、全站重置确认和个人额度到期都会按设置提醒。个人提醒默认在到期时发送，可另选提前 30 分钟。
-- 同一分钟的预告合并。无法判断日期或时区时，保留公告提示并提供可用的原文链接。复杂的自然语言、撤回或跨公告改期可能无法自动识别。
-- 主程序正常约每 75 秒检查全站数据，期间轮换查询公开时间线。个人额度通常每 10 分钟更新，到期或发现全站重置后会重查。故障时延后重试，睡眠期间暂停，唤醒时重新检查。
-- WidgetKit 决定桌面刷新时间。主程序退出后，小组件只能尝试更新最近一场公开预告。重新启动主程序可恢复完整时间表和个人提醒。
+The bar shows how much quota remains. At 15% or below, it switches to a warning color. The percentage and bar remain readable in monochrome.
 
-## 维护
+## Timing and refresh
 
-| 目录 | 内容 |
+- Times follow your Mac’s time zone. Notifications use the UTC offset in effect at each event, including across daylight saving changes.
+- The first sync records the current schedule. Later alerts follow your settings. Personal reminders default to the reset time. You can also choose 30 minutes before the reset, or both.
+- Reset Watch merges announcements for the same minute. If it cannot determine the date or time zone, it keeps the announcement and links to the source when available. It may miss a cancellation, a change announced in a separate post, or an unusually worded time.
+- The menu bar app normally checks public data about every 75 seconds and periodically consults the public timeline. It checks personal quota about every 10 minutes, at expiry, and after a site-wide reset. It waits longer after failures and checks again when the Mac wakes.
+- WidgetKit controls desktop refreshes. With the app closed, the widget can still try to fetch the next public reset. Reopen the app for the full schedule and personal reminders.
+
+## Development
+
+| Directory | Contents |
 | --- | --- |
-| [Sources/App](Sources/App) | 菜单栏、通知、桌面卡片、摘要发布 |
-| [Sources/Core](Sources/Core) | 预告合并、时间解析、去重、额度读取 |
-| [Sources/Shared](Sources/Shared) | 网络策略、摘要格式、时间和[配色](Sources/Shared/WatchColor.swift) |
-| [Sources/Widget](Sources/Widget) | WidgetKit 时间线、SwiftUI 视图、单色适配 |
-| [Tests](Tests) | 模拟 CLI、离线公开数据、时区、权限、网络与 UI 测试 |
+| [Sources/App](Sources/App) | Menu bar, notifications, optional desktop card, and widget snapshot updates |
+| [Sources/Core](Sources/Core) | Schedule merging, time parsing, duplicate detection, and quota reads |
+| [Sources/Shared](Sources/Shared) | Network policy, snapshot format, time formatting, and [colors](Sources/Shared/WatchColor.swift) |
+| [Sources/Widget](Sources/Widget) | WidgetKit timelines, SwiftUI views, and monochrome support |
+| [Tests](Tests) | Mock CLI, public data fixtures, time zones, permissions, networking, and UI tests |
 
-测试不需要登录或网络，生成的预览在 `.build/preview0.png` 至 `.build/preview7.png`。README 使用 `.build/preview2.png` 和 `.build/preview3.png`。更多数据流、签名和发布注意事项见 [SECURITY.md](SECURITY.md)。
+Tests run offline without an account. They render `.build/preview0.png` through `.build/preview7.png`. The images above use previews 2 and 3. See [Security and privacy](SECURITY.md) for data flows, signing, and release guidance.
