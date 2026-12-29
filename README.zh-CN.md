@@ -2,7 +2,7 @@
 
 [English](README.md) · **简体中文**
 
-在 Mac 桌面查看 Codex 全站重置预告和个人额度。菜单栏应用负责同步和提醒，原生 WidgetKit 小组件显示最近的时间。本项目独立开发，与 OpenAI 无隶属关系。OpenAI 标识仅用于识别服务来源。公开数据来自社区站点 [Codex Reset](https://codex-reset.com/)。
+在 Mac 桌面查看 Codex 全站重置预告和个人额度。菜单栏应用负责同步和提醒，原生 WidgetKit 小组件显示最近的时间。
 
 <p>
   <img src="Docs/medium.png" width="344" alt="深色中号组件，突出最近一次预告和周额度剩余百分比" />
@@ -11,9 +11,19 @@
 
 图片由 SwiftUI 使用模拟数据渲染。小组件、菜单栏和新提醒跟随 Mac 的首选语言。中文环境显示简体中文，其他语言显示英文。日期和星期跟随界面语言，时间按本地时区采用 24 小时制，通知按事件发生时的 UTC 偏移显示。中号突出最近一次预告，大号按时间列出最近三场。进度条表示剩余额度，剩余 15% 及以下时使用警示色。桌面单色模式仍可通过数字和进度条读取余量。
 
+## 数据来源与致谢
+
+**全站重置**　感谢社区站点 [Codex Reset](https://codex-reset.com/) 的维护者整理重置公告并开放数据。Reset Watch 直接读取[重置预告](https://codex-reset.com/api/forecast)和[事件时间线](https://codex-reset.com/api/timeline)，无需保持网页打开。点击桌面卡片左下角的 **codex-reset.com**，或在菜单栏选择「打开 Codex Reset」，即可查看来源。
+
+**个人额度**　剩余额度和个人重置时间由 Mac 上的官方 Codex CLI 提供。Reset Watch 不会向 codex-reset.com 发送账号信息、个人额度、聊天内容或令牌。详见[安全与隐私](SECURITY.zh-CN.md)。
+
+**数据再利用**　个人自用无需在界面上署名。对外发布数据时，请在展示数据的同一界面注明来源并链接到 [codex-reset.com](https://codex-reset.com/)。详见站方的[接口与署名规则](https://codex-reset.com/developers)。
+
+Reset Watch 是独立项目，与 OpenAI 无隶属关系。OpenAI 标识仅用于识别服务来源。
+
 ## 开始使用
 
-面向 Apple 芯片 Mac，最低系统版本设为 macOS 14。构建需要 Swift 6 工具链和包含 LightweightCodeRequirements 的 macOS SDK。没有第三方依赖。先检查脚本，再在项目根目录运行以下命令。
+面向 Apple 芯片 Mac，最低系统版本设为 macOS 14。构建需要 Swift 6 工具链和包含 LightweightCodeRequirements 的 macOS SDK，无需第三方库。先检查脚本，再在项目根目录运行以下命令。
 
 ```sh
 ./Scripts/test.sh

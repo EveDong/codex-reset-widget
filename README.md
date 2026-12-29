@@ -13,11 +13,19 @@ The medium widget highlights the next reset. The large widget lists up to three.
 
 The widget, menu bar, and new alerts follow your Mac’s preferred language. If you use Chinese, you’ll see Simplified Chinese. Otherwise, you’ll see English. Dates and weekdays follow the display language. Times use your local time zone and a 24-hour clock.
 
-Reset Watch is an independent project with no affiliation with OpenAI. The OpenAI logo identifies the service. Public announcements come from [Codex Reset](https://codex-reset.com/), a community site.
+## Data sources and credits
+
+**Site-wide resets.** Thanks to the maintainers of [Codex Reset](https://codex-reset.com/) for tracking reset announcements and sharing the data. Reset Watch reads the [forecast](https://codex-reset.com/api/forecast) and [event timeline](https://codex-reset.com/api/timeline) directly, so you can keep your browser closed. To check the source, click **codex-reset.com** on the desktop card or choose **Open Codex Reset** in the menu bar.
+
+**Personal quota.** The official Codex CLI on your Mac supplies your remaining quota and personal reset time. Reset Watch never sends account details, quota readings, chats, or tokens to codex-reset.com. See [Security and privacy](SECURITY.md).
+
+**Reusing the data.** Personal use requires no visible credit. If you republish the data, credit [codex-reset.com](https://codex-reset.com/) with a link wherever you display it. See the site's [API and attribution guidelines](https://codex-reset.com/developers).
+
+Reset Watch is an independent project with no affiliation with OpenAI. The OpenAI logo identifies the service.
 
 ## Build and run
 
-Use an Apple silicon Mac running macOS 14 or later, a Swift 6 toolchain, and a macOS SDK that includes `LightweightCodeRequirements`. The project has no third-party dependencies.
+Use an Apple silicon Mac running macOS 14 or later, a Swift 6 toolchain, and a macOS SDK that includes `LightweightCodeRequirements`. The build requires no third-party libraries.
 
 Review the scripts, then run these commands from the repository root.
 
