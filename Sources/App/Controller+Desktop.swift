@@ -112,7 +112,7 @@ extension Controller {
         let upcoming = model.slots.map { $0.label + "  " + TimeText.format($0.time, .withWeekday) }
             .joined(separator: "\n")
         let tip = [
-            siteText, upcoming, personalText, userError ?? "",
+            personalText, userError ?? "", siteText, upcoming,
             TimeText.zone(model.now) + "  ·  "
                 + language.text(
                     "Drag to move, double-click to refresh, or click the bell for alerts.",

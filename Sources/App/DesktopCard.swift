@@ -14,7 +14,12 @@ struct Presentation {
     var loading = false
     var error: String?
     var now = Date()
-    var height: CGFloat { ((reading?.windows.count ?? 0) > 1 ? 342 : 252) + extra }
+    private static let quotaStep: CGFloat = 90
+    var quotaFrame: NSRect {
+        let additional = max(0, (reading?.windows.count ?? 0) - 1)
+        return NSRect(x: 0, y: 46, width: Self.width, height: 101 + CGFloat(additional) * Self.quotaStep)
+    }
+    var height: CGFloat { quotaFrame.maxY + 105 + extra }
     static let width: CGFloat = 338
     var windows: [UsageWindow] { reading?.ordered() ?? [] }
     var bell: NSRect { NSRect(x: 292, y: 10, width: 34, height: 34) }
@@ -53,6 +58,12 @@ struct Presentation {
         color.setFill()
         NSBezierPath(ovalIn: NSRect(x: 229, y: 24, width: 6, height: 6)).fill()
         Ink.text(state, 241, 27, 11, .medium, color, maxWidth: 48)
+
+        drawQuota(in: quotaFrame, language: language)
+        Ink.rgb(0xC1DAEE, 0.14).setFill()
+        NSRect(x: 20, y: quotaFrame.maxY, width: 298, height: 1).fill()
+        let lastY = quotaFrame.maxY + 23
+        let nextY = lastY + 29
         let left: CGFloat = 20
         if let f = feed {
             // Keep the date and clock aligned even when labels or weekdays have different widths.
@@ -73,8 +84,8 @@ struct Presentation {
                     detail, right - 27, y, 11, .medium, upcoming ? Ink.orange : Ink.muted,
                     center: true, maxWidth: 54)
             }
-            Ink.symbol("checkmark.circle", NSRect(x: left, y: 55, width: 16, height: 16), Ink.mint)
-            resetRow(language.text("Last reset", "上次全站重置"), f.last, 63, upcoming: false)
+            Ink.symbol("checkmark.circle", NSRect(x: left, y: lastY - 8, width: 16, height: 16), Ink.mint)
+            resetRow(language.text("Last reset", "上次全站重置"), f.last, lastY, upcoming: false)
             if !slots.isEmpty {
                 if slots.count > 1 {
                     let badge = NSRect(x: 156, y: 18, width: 60, height: 18)
@@ -86,7 +97,7 @@ struct Presentation {
                         center: true, maxWidth: badge.width - 8)
                 }
                 for (i, next) in slots.prefix(3).enumerated() {
-                    let h: CGFloat = 92 + CGFloat(i) * 29
+                    let h = nextY + CGFloat(i) * 29
                     Ink.symbol("clock", NSRect(x: left, y: h - 8, width: 16, height: 16), Ink.orange)
                     resetRow(next.label, next.time, h, upcoming: true)
                 }
@@ -95,29 +106,27 @@ struct Presentation {
                         language.text(
                             "\(slots.count-3) more. Click the bell for all times.",
                             "另有 \(slots.count-3) 场，点铃铛查看全部预告"),
-                        labelX, 174, 11, .medium, Ink.muted, maxWidth: right - labelX)
+                        labelX, nextY + 82, 11, .medium, Ink.muted, maxWidth: right - labelX)
                 }
             } else {
-                Ink.symbol("clock", NSRect(x: left, y: 84, width: 16, height: 16), Ink.orange)
+                Ink.symbol("clock", NSRect(x: left, y: nextY - 8, width: 16, height: 16), Ink.orange)
                 Ink.text(
-                    language.text("Next reset", "下次全站重置"), labelX, 92, 13, .semibold, Ink.muted,
+                    language.text("Next reset", "下次全站重置"), labelX, nextY, 13, .semibold, Ink.muted,
                     maxWidth: dayX - labelX - 8)
                 Ink.text(
                     untimedUntil != nil
                         ? language.text("Time to be announced", "已有预告，时间待定")
                         : language.text("No announcements", "暂无新预告"),
-                    dayX, 92, 13, .medium, Ink.muted, maxWidth: right - dayX)
+                    dayX, nextY, 13, .medium, Ink.muted, maxWidth: right - dayX)
             }
         } else {
-            Ink.text(language.text("Site-wide resets", "全站重置"), left, 64, 15, .semibold, Ink.white)
+            Ink.text(language.text("Site-wide resets", "全站重置"), left, lastY, 15, .semibold, Ink.white)
             Ink.text(
                 offline
                     ? language.text("Can’t reach Codex Reset. Retrying…", "暂时连不上 Codex Reset，将自动重试")
                     : language.text("Checking for resets and announcements…", "正在获取最新重置和预告…"),
-                left, 90, 13, .regular, Ink.muted, maxWidth: 298)
+                left, nextY, 13, .regular, Ink.muted, maxWidth: 298)
         }
-        Ink.rgb(0xC1DAEE, 0.14).setFill()
-        NSRect(x: 20, y: 115 + extra, width: 298, height: 1).fill()
         Ink.text("codex-reset.com", 21, height - 20, 11, .medium, Ink.muted)
         Ink.symbol("arrow.up.right", NSRect(x: 114, y: height - 25, width: 10, height: 10), Ink.muted)
         Ink.text(TimeText.zone(now), 164, height - 20, 11, .medium, Ink.muted, center: true, maxWidth: 68)
@@ -134,24 +143,28 @@ struct Presentation {
         Ink.text(
             status, 268, height - 20, 11, .medium, error == nil ? Ink.muted : Ink.orange, center: true,
             maxWidth: 105)
+    }
+
+    private func drawQuota(in frame: NSRect, language: WatchLanguage) {
+        let windows = self.windows
         if windows.isEmpty {
             Ink.text(
                 error == nil
                     ? language.text("Checking your quota…", "正在读取个人额度…")
                     : language.text("Quota unavailable", "暂时无法读取个人额度"),
-                21, 154 + extra, 18, .semibold, Ink.white, maxWidth: 296)
+                21, frame.midY - 16, 18, .semibold, Ink.white, maxWidth: 296)
             Ink.text(
                 error == nil
                     ? language.text("Connecting to Codex on this Mac", "正在连接本机 Codex")
                     : language.text("Check sign-in and network. Click to retry.", "请检查登录和网络，点按此处重试"),
-                21, 187 + extra, 13, .regular, Ink.muted, maxWidth: 296)
+                21, frame.midY + 17, 13, .regular, Ink.muted, maxWidth: 296)
             return
         }
         for (index, w) in windows.enumerated() {
-            let cy: CGFloat = 164 + extra + CGFloat(index) * 92
+            let cy = frame.minY + 44 + CGFloat(index) * Self.quotaStep
             if index > 0 {
                 Ink.rgb(0xBEDFEE, 0.13).setFill()
-                NSRect(x: 20, y: cy - 45, width: 298, height: 1).fill()
+                NSRect(x: 20, y: cy + 5 - Self.quotaStep / 2, width: 298, height: 1).fill()
             }
             let expired = w.resetsAt.map { $0 <= now } ?? false
             if let date = w.resetsAt, date > now {
@@ -247,7 +260,7 @@ final class CardView: NSView {
             onRefresh?()
             return
         }
-        if model.windows.isEmpty && model.error != nil && point.y > 108 {
+        if model.windows.isEmpty && model.error != nil && model.quotaFrame.contains(point) {
             onRefresh?()
             return
         }
