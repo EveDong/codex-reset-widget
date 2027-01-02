@@ -25,12 +25,14 @@ extension Controller {
     }
 
     @objc func refresh() {
+        tracking.resetBackoff()
         nextFetch = .distantPast
         nextAccount = .distantPast
         tick()
     }
 
     func tick() {
+        guard !asleep else { return }
         let now = Date()
         due(now)
         if !fetchingPublic && now >= max(nextFetch, tracking.earliest(now)) { updatePublic() }
@@ -63,45 +65,82 @@ extension Controller {
 
     private func updatePublic() {
         fetchingPublic = true
-        tracking.lastAttempt = Date()
+        let start = Date()
+        let endpoint = book.endpoint(at: start, tracking: tracking)
+        if endpoint == .timeline { book.checkedTimeline = start }
+        if endpoint == .feed { book.checkedPosts = start }
+        tracking.lastAttempt = start
         save(tracking, key: "tracking")
         Task {
-            do {
-                let useList = Date().timeIntervalSince(book.checkedTimeline ?? .distantPast) > 300
-                if useList { book.checkedTimeline = Date() }
-                let feed = try await FeedReader.fetch(timeline: useList)
-                let old = tracking.forecast
-                tracking.failureCount = 0
-                tracking.retryAfter = nil
-                var notices: [Notice] = []
-                // Tracking handles confirmations. ScheduleBook merges all previews across posts.
-                if let result = tracking.accept(feed, mode: global == .off ? .off : .confirmed, now: Date()) {
-                    notices.append(result)
-                }
-                notices += book.update(feed, now: Date(), mode: global)
+            var notices: [Notice] = []
+            defer {
                 save(book, key: "schedule-v2")
-                nextFetch = Date().addingTimeInterval(75)
                 save(tracking, key: "tracking")
                 for item in notices { deliver(item) }
-                if let old, feed.last > old.last {
-                    if fetchingAccount { refreshAgain = true } else { nextAccount = .distantPast }
-                }
-            } catch {
-                tracking.failure(error, at: Date())
-                nextFetch = tracking.retryAfter ?? Date().addingTimeInterval(120)
-                save(tracking, key: "tracking")
+                fetchingPublic = false
+                tick()
             }
-            fetchingPublic = false
-            tick()
+            do {
+                let data = try await PublicAPI.fetch(endpoint)
+                let now = Date()
+                guard !asleep, start >= lastWake else {
+                    nextFetch = lastWake.addingTimeInterval(4)
+                    return
+                }
+                if endpoint == .feed {
+                    if let last = book.last, let post = try PostFeed.latest(data, after: last, now: now),
+                        let notice = book.acceptPost(post, now: now, mode: global)
+                    {
+                        notices.append(notice)
+                    }
+                    postsUnavailable = false
+                } else {
+                    let feed = try endpoint == .timeline
+                        ? Forecast.timeline(data, at: now) : Forecast.decode(data, at: now)
+                    let old = tracking.forecast
+                    tracking.succeeded()
+                    if let result = tracking.accept(feed, mode: global == .off ? .off : .confirmed, now: now) {
+                        notices.append(result)
+                    }
+                    notices += book.update(feed, now: now, mode: global)
+                    if let old, feed.last > old.last {
+                        if fetchingAccount { refreshAgain = true } else { nextAccount = .distantPast }
+                    }
+                }
+                nextFetch = now.addingTimeInterval(75)
+            } catch {
+                let now = Date()
+                if endpoint == .feed {
+                    // A supplemental outage cannot invalidate the primary reset record.
+                    postsUnavailable = true
+                    if case FeedError.retry(let until) = error { tracking.retryAfter = until }
+                    nextFetch = now.addingTimeInterval(75)
+                } else {
+                    tracking.failure(error, at: now)
+                    nextFetch = tracking.earliest(now)
+                }
+                if start < lastWake || now.timeIntervalSince(lastWake) < 35 {
+                    tracking.resetBackoff()
+                    nextFetch = lastWake.addingTimeInterval(4)
+                }
+            }
         }
     }
 
     private func updatePersonal() {
         fetchingAccount = true
+        let start = Date()
         Task {
             let result = await Task.detached(priority: .utility) { Result { try UsageReader.read() } }.value
             let now = Date()
-            // The old window may have expired while the CLI was running.
+            // A pre-sleep CLI response may be hours old. Never timestamp it as fresh.
+            if start < lastWake || asleep {
+                fetchingAccount = false
+                refreshAgain = false
+                nextAccount = lastWake.addingTimeInterval(4)
+                tick()
+                return
+            }
             due(now)
             switch result {
             case .success(let windows):
@@ -116,7 +155,8 @@ extension Controller {
             case .failure(let error):
                 userError = error.localizedDescription
                 personalErrors = min(5, personalErrors + 1)
-                nextAccount = now.addingTimeInterval(min(900, 60 * pow(2, Double(personalErrors - 1))))
+                let delay = QuotaRetry.delay(failures: personalErrors, started: start, wake: lastWake)
+                nextAccount = now.addingTimeInterval(delay)
             }
             if refreshAgain {
                 refreshAgain = false

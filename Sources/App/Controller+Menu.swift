@@ -146,7 +146,7 @@ extension Controller {
             schedule.addItem(.separator())
             add(language.text("Copy all reset times", "复制全部预告时间"), #selector(copyUpcoming), to: schedule)
         }
-        let linked = book.recent.filter {
+        let linked = ([book.activePost(Date())].compactMap { $0 } + book.recent).filter {
             $0.source != nil
                 && ($0.slots.isEmpty
                     || $0.slots.contains { s in pending.contains(where: { $0.key == s.key }) })

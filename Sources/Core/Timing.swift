@@ -127,3 +127,11 @@ struct Reminder: Equatable {
         events.compactMap { past.contains($0.id) ? nil : $0.active(at: now) }
     }
 }
+
+enum QuotaRetry {
+    static func delay(failures: Int, started: Date, wake: Date) -> TimeInterval {
+        // Make one early retry if connectivity was still returning after wake.
+        if failures == 1, (0...30).contains(started.timeIntervalSince(wake)) { return 15 }
+        return min(900, 60 * pow(2, Double(failures - 1)))
+    }
+}

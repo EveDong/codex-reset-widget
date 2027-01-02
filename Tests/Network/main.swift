@@ -45,7 +45,7 @@ private struct Stream: AsyncSequence, AsyncIteratorProtocol, Sendable {
             !config.httpShouldSetCookies && config.urlCredentialStorage == nil && config.urlCache == nil)
         precondition(config.timeoutIntervalForRequest == 15 && config.timeoutIntervalForResource == 25)
         precondition(PublicAPI.homepage.absoluteString == "https://codex-reset.com/")
-        for endpoint in [PublicAPI.Endpoint.forecast, .timeline] {
+        for endpoint in [PublicAPI.Endpoint.forecast, .timeline, .feed] {
             let request = PublicAPI.request(endpoint)
             precondition(
                 request.url?.absoluteString == "https://codex-reset.com/api/" + endpoint.rawValue)

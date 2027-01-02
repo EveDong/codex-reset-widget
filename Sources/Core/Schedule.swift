@@ -94,6 +94,10 @@ struct ScheduleBook: Codable {
     var last: Date?
     var lastUpdate: Date?
     var checkedTimeline: Date?
+    var checkedPosts: Date?
+    var postHint: Announcement?
+    // Keep a timestamp after an upgrade so the same post cannot return when its slot expires.
+    var seenPostAt: Date?
     var recent: [Announcement] { reports.values.sorted { $0.posted > $1.posted } }
 
     func pending(_ now: Date) -> [Slot] {
@@ -104,6 +108,7 @@ struct ScheduleBook: Codable {
     }
 
     func untimedUntil(_ now: Date) -> Date? {
+        if let post = activePost(now) { return post.posted.addingTimeInterval(48 * 3600) }
         guard
             let latest = recent.first(where: {
                 $0.slots.isEmpty && $0.posted > (last ?? .distantPast) && $0.posted <= now
@@ -120,6 +125,7 @@ struct ScheduleBook: Codable {
         if let prev = last, feed.last < prev { return [] }
         if let previous = lastUpdate, feed.updated < previous { return [] }
         let original = last
+        let alreadyHinted = activePost(now).map { $0.posted > feed.last } ?? false
         let previousTimes = Set(pending(now).map(\.key))
         var untimed = false
         var revised = false
@@ -151,6 +157,15 @@ struct ScheduleBook: Codable {
         }
         last = feed.last
         lastUpdate = feed.updated
+        if activePost(now) == nil { postHint = nil }
+        for a in changes where a.posted > feed.last && a.posted <= now {
+            seenPostAt = max(seenPostAt ?? .distantPast, a.posted)
+            if a.posted >= (postHint?.posted ?? .distantFuture)
+                || a.slots.contains(where: { $0.time > now && !consumed.contains($0.key) })
+            {
+                postHint = nil
+            }
+        }
         reports = reports.filter { _, a in
             if a.slots.isEmpty { return a.posted > feed.last && now.timeIntervalSince(a.posted) < 48 * 3600 }
             return a.slots.contains { $0.time > now.addingTimeInterval(-7200) }
@@ -174,7 +189,7 @@ struct ScheduleBook: Codable {
                 ? language.text(". See all in the menu bar.", "等，菜单栏可看全部。")
                 : language.text(".", "。")
             return [Notice(heading: title, message: text + end)]
-        } else if untimed {
+        } else if untimed && !alreadyHinted {
             return [
                 Notice(
                     heading: language.text("New Codex reset announced", "Codex 新的重置预告"),

@@ -9,6 +9,17 @@ struct Presentation {
     var untimedUntil: Date?
     var extra: CGFloat { CGFloat(max(0, min(slots.count, 3) - 1)) * 29 + (slots.count > 3 ? 21 : 0) }
     var offline = false
+    var postsUnavailable = false
+    var postHint = false
+    var stale: Bool { offline || (feed.map { now.timeIntervalSince($0.updated) > 900 } ?? false) }
+    var nextStatus: String {
+        let language = WatchLanguage.current
+        if stale || feed == nil { return language.text("Awaiting update", "等待同步") }
+        if postHint { return language.text("Tibo post · Time TBD", "原帖预告，时间待定") }
+        if untimedUntil != nil { return language.text("Time to be announced", "已有预告，时间待定") }
+        if postsUnavailable { return language.text("Posts unavailable", "原帖暂不可用") }
+        return language.text("None announced yet", "暂无下次预告")
+    }
     var unread = false
     var footer: NSRect { NSRect(x: 14, y: height - 35, width: 138, height: 31) }
     var loading = false
@@ -49,7 +60,6 @@ struct Presentation {
             Ink.orange.setFill()
             NSBezierPath(ovalIn: NSRect(x: 317, y: 14, width: 8, height: 8)).fill()
         }
-        let stale = offline || (feed.map { now.timeIntervalSince($0.updated) > 900 } ?? false)
         let state =
             stale
             ? language.text("Delayed", "同步延迟")
@@ -116,9 +126,7 @@ struct Presentation {
                     language.text("Next reset", "下次全站重置"), labelX, nextY, 13, .semibold, Ink.muted,
                     maxWidth: dayX - labelX - 8)
                 Ink.text(
-                    untimedUntil != nil
-                        ? language.text("Time to be announced", "已有预告，时间待定")
-                        : language.text("No announcements", "暂无新预告"),
+                    nextStatus,
                     dayX, nextY, 13, .medium, Ink.muted, maxWidth: right - dayX)
             }
         } else {
@@ -133,10 +141,12 @@ struct Presentation {
         Ink.symbol("arrow.up.right", NSRect(x: 114, y: height - 25, width: 10, height: 10), Ink.muted)
         Ink.text(TimeText.zone(now), 164, height - 20, 11, .medium, Ink.muted, center: true, maxWidth: 68)
         let status: String
-        if error != nil {
-            status = language.text("Quota sync failed", "个人额度同步失败")
-        } else if loading {
+        if loading {
             status = language.text("Syncing quota…", "正在同步额度…")
+        } else if let reading, error != nil {
+            status = language.text("Quota cached ", "额度缓存 ") + TimeText.clock(reading.fetchedAt)
+        } else if error != nil {
+            status = language.text("Quota sync failed", "个人额度同步失败")
         } else if let feed {
             status = language.text("Updated  ", "全站更新  ") + TimeText.clock(feed.fetched)
         } else {

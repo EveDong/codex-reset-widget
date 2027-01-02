@@ -21,6 +21,9 @@ import AppKit
     var nextFetch = Date.distantPast
     var nextAccount = Date.distantPast
     var personalErrors = 0
+    var asleep = false
+    var lastWake = Date.distantPast
+    var postsUnavailable = false
     var timer: Timer?
     var foregroundUntil = Date.distantPast
     var unread = false
@@ -98,6 +101,7 @@ import AppKit
 
     private func observeSystemEvents() {
         let wc = NSWorkspace.shared.notificationCenter
+        wc.addObserver(self, selector: #selector(willSleep), name: NSWorkspace.willSleepNotification, object: nil)
         for event in [
             NSWorkspace.didWakeNotification, NSWorkspace.screensDidWakeNotification,
             NSWorkspace.sessionDidBecomeActiveNotification,
@@ -121,6 +125,12 @@ import AppKit
             object: nil)
     }
 
+    @objc func willSleep() {
+        asleep = true
+        timer?.invalidate()
+        screenOff()
+    }
+
     @objc func screenOff() { presenter.screenAsleep = true }
 
     @objc func localeChanged() {
@@ -137,8 +147,18 @@ import AppKit
     @objc func wake() {
         presenter.flush()
         presenter.setup()
-        if Date().timeIntervalSince(reading?.fetchedAt ?? .distantPast) > 120 { nextAccount = .distantPast }
-        nextFetch = .distantPast
+        let now = Date()
+        // Coalesce screen, session and system wake notifications. Give Wi-Fi a moment to rejoin.
+        guard asleep || now.timeIntervalSince(lastWake) > 5 else { return }
+        asleep = false
+        lastWake = now
+        tracking.resetBackoff()
+        save(tracking, key: "tracking")
+        personalErrors = 0
+        nextFetch = now.addingTimeInterval(4)
+        if userError != nil || now.timeIntervalSince(reading?.fetchedAt ?? .distantPast) > 120 {
+            nextAccount = nextFetch
+        }
         tick()
     }
 }

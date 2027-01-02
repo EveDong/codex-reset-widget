@@ -15,7 +15,9 @@ The widget, menu bar, and new alerts follow your Mac’s preferred language. If 
 
 ## Data sources and credits
 
-**Site-wide resets.** Thanks to the maintainers of [Codex Reset](https://codex-reset.com/) for tracking reset announcements and sharing the data. Reset Watch reads the [forecast](https://codex-reset.com/api/forecast) and [event timeline](https://codex-reset.com/api/timeline) directly, so you can keep your browser closed. To check the source, click **codex-reset.com** on the desktop card or choose **Open Codex Reset** in the menu bar.
+**Site-wide resets.** Thanks to the maintainers of [Codex Reset](https://codex-reset.com/) for sharing reset announcements. The [forecast](https://codex-reset.com/api/forecast) and [event timeline](https://codex-reset.com/api/timeline) supply scheduled times and reset confirmations. Click **codex-reset.com** on the desktop card or choose **Open Codex Reset** in the menu bar to visit the site.
+
+**Early announcements.** When no announcement is pending, the menu bar app can recognize a few explicit statements in [Tibo’s public posts](https://codex-reset.com/api/feed), such as “Tomorrow = Reset”. The desktop card shows **Tibo post · Time TBD** and the widget shows **Time TBD**. The app never infers an exact time from a post. The notice expires 48 hours after publication and clears sooner if a reset is confirmed. Choose **Original announcements** in the menu bar to read the post. The app caches only the post ID and publication time.
 
 **Personal quota.** The official Codex CLI on your Mac supplies your remaining quota and personal reset time. Reset Watch never sends account details, quota readings, chats, or tokens to codex-reset.com. See [Security and privacy](SECURITY.md).
 
@@ -65,8 +67,9 @@ The bar shows how much quota remains. At 15% or below, it switches to a warning 
 - Times follow your Mac’s time zone. Notifications use the UTC offset in effect at each event, including across daylight saving changes.
 - The first sync records the current schedule. Later alerts follow your settings. Personal reminders default to the reset time. You can also choose 30 minutes before the reset, or both.
 - Reset Watch merges announcements for the same minute. If it cannot determine the date or time zone, it keeps the announcement and links to the source when available. It may miss a cancellation, a change announced in a separate post, or an unusually worded time.
-- The menu bar app normally checks public data about every 75 seconds and periodically consults the public timeline. It checks personal quota about every 10 minutes, at expiry, and after a site-wide reset. It waits longer after failures and checks again when the Mac wakes.
-- WidgetKit controls desktop refreshes. With the app closed, the widget can still try to fetch the next public reset. Reopen the app for the full schedule and personal reminders.
+- The menu bar app normally makes one public request about every 75 seconds, rotating among forecasts, the timeline, and posts. It checks personal quota about every 10 minutes, at expiry, and after a site-wide reset.
+- Polling pauses during sleep. The menu bar app waits longer after failures and retries on wake. Its public requests remain at least 61 seconds apart and respect the server’s `Retry-After` deadline.
+- WidgetKit controls desktop refreshes. With the app closed, the widget can query only the forecast endpoint. Reopen the app for the full schedule and personal reminders.
 
 ## Development
 

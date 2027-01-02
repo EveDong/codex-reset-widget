@@ -84,6 +84,8 @@ extension Controller {
         model.untimedUntil = book.untimedUntil(model.now)
         model.reading = reading
         model.offline = tracking.failureCount > 0
+        model.postsUnavailable = postsUnavailable
+        model.postHint = book.activePost(model.now) != nil
         model.unread = unread
         model.error = userError
         model.loading = fetchingAccount
@@ -112,7 +114,7 @@ extension Controller {
         let upcoming = model.slots.map { $0.label + "  " + TimeText.format($0.time, .withWeekday) }
             .joined(separator: "\n")
         let tip = [
-            personalText, userError ?? "", siteText, upcoming,
+            personalText, userError ?? "", siteText, upcoming.isEmpty ? model.nextStatus : upcoming,
             TimeText.zone(model.now) + "  ·  "
                 + language.text(
                     "Drag to move, double-click to refresh, or click the bell for alerts.",

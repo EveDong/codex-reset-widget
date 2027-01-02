@@ -161,6 +161,54 @@ check(FeedReader.retryTime("bad", now: base) == at(300), "malformed retry-after 
 for _ in 1...8 { offline.failure(FeedError.invalid, at: at(901)) }
 check(offline.earliest(at(901)) == at(1801), "backoff capped at fifteen minutes")
 
+// Waking clears only the local delay, including a failure reported after wake.
+do {
+    var wake = Tracking()
+    wake.lastAttempt = base
+    wake.resetBackoff()
+    check(wake.failureCount == 0 && wake.earliest(base) == at(61), "healthy wake preserves spacing")
+    wake.failure(URLError(.timedOut), at: at(600))
+    check(wake.earliest(at(600)) == at(665), "normal timeout starts a local delay")
+    wake.resetBackoff()
+    check(wake.earliest(at(600)) <= at(600), "timeout spanning sleep can retry on wake")
+    check(wake.failureCount == 1, "wake does not report a failed request as successful")
+    wake.lastAttempt = at(600)
+    for _ in 1...5 { wake.failure(URLError(.notConnectedToInternet), at: at(601)) }
+    wake = try restored(wake)
+    check(wake.earliest(at(610)) == at(1501), "long local backoff survives relaunch")
+    wake.resetBackoff()
+    wake = try restored(wake)
+    check(wake.earliest(at(610)) == at(661), "wake never bypasses the 61-second floor")
+    check(wake.failureCount == 1, "wake reduces repeated failures to one")
+    wake.lastAttempt = at(661)
+    wake.failure(FeedError.retry(at(740)), at: at(662))
+    check(wake.earliest(at(662)) == at(792), "normal retry waits for the longer local delay")
+    wake = try restored(wake)
+    wake.resetBackoff()
+    check(wake.earliest(at(670)) == at(740), "wake retains a shorter server deadline")
+    wake.lastAttempt = at(740)
+    wake.failure(FeedError.retry(at(2000)), at: at(741))
+    wake.resetBackoff()
+    check(wake.earliest(at(750)) == at(2000), "wake retains a longer server deadline")
+    wake.lastAttempt = at(2000)
+    wake.succeeded()
+    check(wake.failureCount == 0 && wake.earliest(at(2000)) == at(2061), "success clears errors only")
+
+    // No localRetryAfter key was encoded by legacy versions.
+    var legacy = Tracking()
+    legacy.lastAttempt = base
+    legacy.retryAfter = at(900)
+    legacy.failureCount = 5
+    legacy = try restored(legacy)
+    legacy.resetBackoff()
+    check(legacy.earliest(at(120)) == at(900), "honor ambiguous persisted deadlines from older builds")
+}
+
+check(QuotaRetry.delay(failures: 1, started: at(4), wake: base) == 15, "one early quota retry on wake")
+check(QuotaRetry.delay(failures: 2, started: at(19), wake: base) == 120, "no fast retry loop")
+check(QuotaRetry.delay(failures: 1, started: at(120), wake: base) == 60, "ordinary quota retry")
+check(QuotaRetry.delay(failures: 5, started: at(900), wake: base) == 900, "quota retry cap")
+
 // Personal quota input. Never call UsageReader.read() or launch the CLI.
 let sampleUsage: [String: Any] = [
     "rateLimits": ["primary": ["usedPercent": 100]],
@@ -365,6 +413,99 @@ check(untimedPlan.untimedUntil(at(172800)) == at(172860), "latest untimed signal
 check(!untimedPlan.hasUntimed(at(172860)), "untimed signal expires at the boundary")
 _ = untimedPlan.update(confirmed, now: at(360), mode: .both)
 check(untimedPlan.untimedUntil(at(360)) == nil, "confirmation supersedes untimed previews")
+
+do {
+    // Dec 31 UTC: a reply clarified an ambiguous post. A newer "signal" was unrelated.
+    let prior = -166269.0, posted = -66196.0, poll = -66120.0
+    let replyID = "2138509638547222619", thread = "2138488687654748540"
+    func tweet(_ id: String, _ time: Double, _ kind: String, _ text: String) -> [String: Any] {
+        ["id": id, "at": iso(time), "kind": kind, "text": text, "conversation_id": thread,
+            "url": "https://x.com/thsottiaux/status/" + id]
+    }
+    func parsePosts(
+        _ tweets: [[String: Any]], after: Double = -166269, now: Double = -66120,
+        handle: String = "thsottiaux", stale: Bool = false, age: Double = 0
+    ) throws -> Announcement? {
+        let data = try JSONSerialization.data(withJSONObject: [
+            "profile": ["handle": handle], "tweets": tweets, "stale": stale, "fetched_at": iso(now - age),
+        ] as [String: Any])
+        return try PostFeed.latest(data, after: at(after), now: at(now))
+    }
+    var candidate = tweet(thread, -71192, "candidate", "I had already scheduled another one. See you tomorrow.")
+    candidate["reset_verification_status"] = "expired"
+    var reply = tweet(replyID, posted, "other", "Tomorrow = Reset")
+    reply["tease_classification"] = ["status": "ok", "teasing": true, "day": "tomorrow"] as [String: Any]
+    let unrelated = tweet("1234567890123", -66135, "signal", "See you tomorrow!")
+    check(try parsePosts([candidate, unrelated]) == nil, "no reset inferred from ambiguous posts or tags")
+    let hint = Announcement(posted: at(posted), id: replyID, slots: [])
+    for rows in [[unrelated, reply, candidate], [candidate, reply, unrelated]] {
+        check(try parsePosts(rows) == hint, "explicit reply survives newer unrelated signal in either order")
+    }
+    for text in ["Tomorrow = Reset?", "No reset tomorrow", "Reset tomorrow maybe", "Credits reset tomorrow"] {
+        check(try parsePosts([tweet(replyID, posted, "signal", text)]) == nil, "ignore ambiguous text: \(text)")
+    }
+    var other = reply
+    other["url"] = "https://x.com/other/status/" + replyID
+    check(try parsePosts([other]) == nil, "foreign post URL rejected")
+    check((try? parsePosts([reply], handle: "other")) == nil, "foreign profile rejected")
+    check((try? parsePosts([reply], stale: true)) == nil, "stale feed rejected")
+    check((try? parsePosts([reply], age: 901)) == nil, "outdated feed rejected")
+    check(try parsePosts([reply], now: posted - 1) == nil, "future post ignored")
+    check(try parsePosts([reply], after: posted) == nil, "post must follow last confirmation")
+    check(try parsePosts([reply], now: posted + 172800) == nil, "expired post ignored by parser")
+
+    let primary = try sample(poll, last: prior)
+    var book = ScheduleBook()
+    _ = book.update(primary, now: at(poll), mode: .both)
+    for mode in AlertStyle.allCases {
+        var copy = book
+        let alert = copy.acceptPost(hint, now: at(poll), mode: mode)
+        check((alert != nil) == (mode == .both), "post notification respects mode \(mode)")
+        check(copy.activePost(at(poll)) == hint, "alert setting does not hide the post")
+    }
+    _ = book.acceptPost(hint, now: at(poll), mode: .both)
+    book = try JSONDecoder().decode(ScheduleBook.self, from: JSONEncoder().encode(book))
+    check(book.acceptPost(hint, now: base, mode: .both) == nil, "post not replayed after restart")
+    check(book.last == at(prior) && book.pending(base).isEmpty, "post neither confirms nor sets a clock")
+    check(book.untimedUntil(base) == at(posted + 172800), "expiry anchored to post time")
+    check(!book.hasUntimed(at(posted + 172800)), "post expires exactly at 48 hours")
+    _ = book.update(try sample(0, last: prior), now: base, mode: .both)
+    check(book.activePost(base) == hint, "empty forecast preserves the hint")
+    var upgraded = book
+    let untimed = try sample(1, last: prior, signal: posted)
+    check(upgraded.update(untimed, now: at(1), mode: .both).isEmpty, "official untimed upgrade stays silent")
+    check(upgraded.postHint == nil && upgraded.hasUntimed(at(1)), "official untimed signal takes precedence")
+    let timed = try sample(2, last: prior, signal: posted, end: 5000)
+    check(upgraded.update(timed, now: at(2), mode: .both).count == 1, "new official time alerts once")
+    check(upgraded.pending(at(2)).map(\.time) == [at(5000)], "official time replaces the hint")
+    check(upgraded.acceptPost(hint, now: at(3), mode: .both) == nil, "post cannot override official time")
+    upgraded = try JSONDecoder().decode(ScheduleBook.self, from: JSONEncoder().encode(upgraded))
+    let repeated = upgraded.acceptPost(hint, now: at(5001), mode: .both)
+    check(repeated == nil && upgraded.activePost(at(5001)) == nil, "no replay after official slot expiry")
+    let expired = try sample(5, last: prior, signal: posted - 600, end: posted - 30)
+    _ = book.update(expired, now: at(5), mode: .both)
+    check(book.activePost(at(5)) == hint, "expired earlier forecast cannot clear a newer reply")
+    _ = book.update(try sample(4200, last: 4141), now: at(4200), mode: .both)
+    check(book.postHint == nil && !book.hasUntimed(at(4200)), "Jan 1 confirmation clears the post")
+    check(book.acceptPost(hint, now: at(4201), mode: .both) == nil, "old reply cannot return after reset")
+
+    var tracking = Tracking()
+    var rotation = ScheduleBook()
+    let current = try sample(0, last: prior)
+    _ = rotation.update(current, now: base, mode: .both)
+    _ = tracking.accept(current, mode: .both, now: base)
+    check(rotation.endpoint(at: base, tracking: tracking) == .timeline, "timeline has priority")
+    rotation.checkedTimeline = base
+    check(rotation.endpoint(at: base, tracking: tracking) == .feed, "fresh primary allows a post check")
+    check(rotation.endpoint(at: base, tracking: Tracking()) == .forecast, "missing primary blocks post check")
+    tracking.failureCount = 1
+    check(rotation.endpoint(at: base, tracking: tracking) == .forecast, "retry primary before posts")
+    tracking.failureCount = 0
+    rotation.checkedTimeline = at(200)
+    check(rotation.endpoint(at: at(300), tracking: tracking) == .forecast, "stale primary blocks post check")
+    rotation.checkedPosts = at(200)
+    check(rotation.endpoint(at: at(210), tracking: tracking) == .forecast, "no consecutive post polls")
+}
 
 // Local wall clocks can have different offsets within one announcement.
 let beforeDST = ISO8601DateFormatter().date(from: "2027-03-14T09:30:00Z")!

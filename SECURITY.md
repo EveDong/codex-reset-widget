@@ -6,7 +6,7 @@
 
 | Connection | What it shares |
 | --- | --- |
-| Menu bar app → community site | The app sends public GET requests to `https://codex-reset.com/api/forecast` and `https://codex-reset.com/api/timeline`. The widget uses only the forecast endpoint as a fallback. Neither sends account details, personal quota data, chats, or tokens to the site. The site can see your IP address and request headers. |
+| Menu bar app → community site | The app rotates public GET requests among `/api/forecast`, `/api/timeline`, and `/api/feed` on `https://codex-reset.com`. The widget uses only `/api/forecast` as a fallback. Neither sends account details, personal quota data, chats, or tokens to the site. The site can see your IP address and request headers. |
 | Menu bar app → official Codex CLI | The app uses standard input and output to initialize the CLI and call `account/rateLimits/read`. The official client handles sign-in and communication with its service. Reset Watch does not read login files or chat history directly. |
 | Menu bar app → widget | The app atomically replaces `~/Library/Application Support/ResetWatch/widget.json`. Permissions are `0700` for the directory and `0600` for the file. The summary includes public reset times, update timestamps, and the duration in minutes (when available), percentage remaining, and reset time for at most one quota window. The widget translates the label locally and can read older summaries with Chinese labels. Hiding your quota in the widget omits that window from future summaries. |
 | You → browser or clipboard | Opening a source takes you to the community site or an announcement on `x.com` whose URL the app builds from a numeric post ID. Your browser’s privacy settings apply. Copying the schedule puts only public reset details and their source on the clipboard. |
@@ -20,6 +20,7 @@ Reset Watch looks for the CLI only at specific locations inside the official Cha
 ## Local storage and permissions
 
 - The menu bar app launches the local CLI and runs outside the App Sandbox. The WidgetKit extension runs in the sandbox. Its additional entitlements allow outbound network requests and read-only access to the single summary file above. That file exception does not grant access to the app’s preferences. Gallery previews use sample data.
+- The app checks Tibo’s public posts from `/api/feed` in memory. For a matching announcement it caches only the numeric post ID and publication time. It discards the text. Opening the original post in your browser is optional.
 - The app stores sync results, reminder deduplication records, settings, and the eight most recent reminders in local preferences. The extension caches the latest public timestamps. Reset Watch does not separately encrypt the summary or preferences. Other apps running as your user may be able to read them.
 - macOS may cache desktop snapshots and notifications. Hiding your quota in the widget leaves earlier reminders and the optional standalone desktop card unchanged.
 - Reset Watch requires no administrator privileges, Accessibility, Screen Recording, or Full Disk Access. Launch at login and system notifications are optional. Keep macOS security checks enabled.

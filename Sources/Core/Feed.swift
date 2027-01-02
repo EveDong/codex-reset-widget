@@ -75,7 +75,10 @@ struct Tracking: Codable {
     var seenSignal: Date?
     var seenDeadline: Date?
     var lastAttempt: Date?
+    // Older versions combined server and local delays in retryAfter. Honor all
+    // such deadlines as server instructions, even across wake and relaunch.
     var retryAfter: Date?
+    private(set) var localRetryAfter: Date?
     var failureCount = 0
     mutating func accept(_ feed: Forecast, mode: AlertStyle, now: Date) -> Notice? {
         let previous = forecast
@@ -120,14 +123,29 @@ struct Tracking: Codable {
     }
 
     func earliest(_ now: Date) -> Date {
-        max(lastAttempt?.addingTimeInterval(61) ?? .distantPast, retryAfter ?? .distantPast)
+        max(
+            lastAttempt?.addingTimeInterval(61) ?? .distantPast,
+            retryAfter ?? .distantPast, localRetryAfter ?? .distantPast)
     }
+
+    /// Wake may invalidate the local delay. Keep the failure visible until a successful fetch.
+    mutating func resetBackoff() {
+        localRetryAfter = nil
+        failureCount = min(failureCount, 1)
+    }
+
+    mutating func succeeded() {
+        failureCount = 0
+        retryAfter = nil
+        localRetryAfter = nil
+    }
+
     mutating func failure(_ error: Error, at now: Date) {
         failureCount = min(5, failureCount + 1)
         let delay = min(900.0, 65.0 * pow(2, Double(failureCount - 1)))
-        retryAfter = now.addingTimeInterval(delay)
+        localRetryAfter = now.addingTimeInterval(delay)
         if let error = error as? FeedError, case .retry(let until) = error {
-            retryAfter = max(until, retryAfter!)
+            retryAfter = max(until, retryAfter ?? .distantPast)
         }
     }
 }
@@ -137,11 +155,5 @@ enum FeedReader {
 
     static func retryTime(_ header: String?, now: Date) -> Date {
         PublicAPI.retryTime(header, now: now)
-    }
-
-    static func fetch(timeline: Bool = false) async throws -> Forecast {
-        let data = try await PublicAPI.fetch(timeline ? .timeline : .forecast)
-        if timeline { return try Forecast.timeline(data, at: Date()) }
-        return try Forecast.decode(data, at: Date())
     }
 }

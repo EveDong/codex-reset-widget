@@ -11,6 +11,7 @@ enum PublicAPI {
     enum Endpoint: String, Sendable {
         case forecast
         case timeline
+        case feed
 
         var url: URL {
             PublicAPI.homepage.appendingPathComponent("api").appendingPathComponent(rawValue)
